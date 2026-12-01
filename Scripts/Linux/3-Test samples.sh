@@ -80,6 +80,7 @@ test_sample MultiThreading
 test_sample Multiview
 test_sample Queries
 test_sample RayTracingAdvanced
+test_sample RayTracingPipelineStages
 test_sample RayTracingBoxes
 test_sample RayTracingTriangle
 test_sample Readback
