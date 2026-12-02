@@ -56,12 +56,40 @@ struct PatternConstants {
 static inline void PrintStreamResult(nri::GraphicsAPI graphicsAPI, const std::string& name, const video_sample::StreamResult& result) {
     std::printf("[%s] %s api=%s adapter=\"%s\" frames=%u bytes=%llu psnrY(min/avg)=%.2f/%.2f",
         video_sample::GetStreamStatusName(result.status), name.c_str(), nri::nriGetGraphicsAPIString(graphicsAPI), result.adapterName.c_str(), result.frameNum, (unsigned long long)result.byteNum, result.psnrMin, result.psnrAvg);
+
     if (result.nriErrorNum)
         std::printf(" nriErrors=%u", result.nriErrorNum);
     if (result.nriWarningNum)
         std::printf(" nriWarnings=%u", result.nriWarningNum);
+
     std::printf(" %s%s%s\n", result.notes.c_str(), result.message.empty() ? "" : " | ", result.message.c_str());
     std::fflush(stdout);
+}
+
+static inline bool ParseIds(const std::string& text, uint32_t* values, uint32_t count) {
+    uint32_t parsed = 0;
+    const char* cursor = text.c_str();
+    while (*cursor && parsed < count) {
+        char* end = nullptr;
+        const unsigned long value = std::strtoul(cursor, &end, 10);
+        if (end == cursor || value > 255)
+            return false;
+
+        values[parsed++] = (uint32_t)value;
+        cursor = *end == ',' ? end + 1 : end;
+    }
+
+    return parsed == count && !*cursor;
+}
+
+static inline void DrawTexturePanel(const char* label, nri::Descriptor* texture, const ImVec2& size) {
+    ImGui::Text("%s", label);
+    if (!texture) {
+        ImGui::Text("Not ready");
+        return;
+    }
+
+    ImGui::Image((ImTextureID)texture, size);
 }
 
 } // namespace
@@ -89,13 +117,13 @@ private:
     bool GeneratePatternWithCompute(const PatternConstants& constants, nri::Descriptor* previewTexture, bool returnSourceBufferToShaderStorage = false, nri::AccessStage uploadBufferBefore = {});
     bool TryRunRoundTrip(float timeSec);
     int32_t RunHeadless(nri::GraphicsAPI graphicsAPI);
-    void DrawTexturePanel(const char* label, nri::Descriptor* texture, const ImVec2& size);
 
 private:
     NRIInterface NRI = {};
     nri::VideoInterface Video = {};
     std::unique_ptr<video_sample::Encoder> m_Encoder;
     std::unique_ptr<video_sample::Decoder> m_Decoder;
+
     video_sample::VideoConfig m_VideoConfig = {};
     video_sample::VideoQuality m_VideoQuality = {};
     video_sample::VideoSize m_VideoSize = {};
@@ -134,6 +162,7 @@ private:
     std::string m_RefYuv;
     std::string m_CaseFilter;
     std::string m_GopArg;
+
     std::string m_DecodeDpbArg = "auto";
     std::string m_DpbLayoutArg = "auto";
     std::string m_EncodeInputArg = "outputOnly";
@@ -145,28 +174,33 @@ private:
     std::string m_H265IdsArg = "0,0,0";
     std::string m_DumpArg;
     std::string m_NameArg = "stream";
+
     nri::Format m_SwapChainFormat = nri::Format::UNKNOWN;
     std::string m_VideoStatus = "Initializing video";
     std::string m_PreviewStatus = "Initializing preview";
     std::string m_CodecArg = "H264";
     std::string m_AV1FrameArg = "IDR";
     std::string m_H26FrameArg = "IDR";
+
     uint32_t m_VideoWidth = DEFAULT_VIDEO_WIDTH;
     uint32_t m_VideoHeight = DEFAULT_VIDEO_HEIGHT;
     uint32_t m_CodedVideoWidth = DEFAULT_VIDEO_WIDTH;
     uint32_t m_CodedVideoHeight = DEFAULT_VIDEO_HEIGHT;
     uint32_t m_DecodeBitstreamSizeAlignment = 256;
+
     uint32_t m_QpI = 20;
     uint32_t m_QpP = 22;
     uint32_t m_QpB = 24;
     uint32_t m_AV1BaseQIndex = 20;
     bool m_Lossless = false;
+
     float m_PatternMotionSpeed = 1.0f;
     float m_PatternDetailStrength = 1.0f;
     float m_DiffStrength = 6.0f;
     PatternConstants m_PendingEncodedPatternConstants = {};
     SampleCodec m_Codec = SampleCodec::H264;
     video_sample::VisualFrameMode m_H26FrameMode = video_sample::VisualFrameMode::IDR;
+
     double m_StartTimeSec = 0.0;
     double m_LastRoundTripTimeSec = -ROUND_TRIP_INTERVAL_SEC;
     bool m_VideoReady = false;
@@ -265,29 +299,37 @@ void Sample::InitCmdLine(cmdline::parser& cmdLine) {
     cmdLine.add<std::string>("decodeDpb", 0, "stream: decode output and DPB setup picture", false, m_DecodeDpbArg, cmdline::oneof<std::string>("auto", "coincide", "distinct"));
     cmdLine.add<std::string>("dpbLayout", 0, "stream: DPB pictures as layers of one texture or separate textures", false, m_DpbLayoutArg, cmdline::oneof<std::string>("auto", "array", "separate"));
     cmdLine.add<std::string>("encodeInput", 0, "stream: encode source texture usage", false, m_EncodeInputArg, cmdline::oneof<std::string>("outputOnly", "plain"));
+
     cmdLine.add<std::string>("rc", 0, "stream: rate control mode", false, m_RateControlArg, cmdline::oneof<std::string>("cqp", "cbr", "vbr"));
     cmdLine.add<uint32_t>("bitrate", 0, "stream: CBR/VBR target bitrate in kbit/s", false, 4000);
     cmdLine.add<uint32_t>("maxBitrate", 0, "stream: VBR peak bitrate in kbit/s, 0 - target", false, 0);
     cmdLine.add<std::string>("rcChange", 0, "stream: change rate control at a coding index, FRAME:MODE:KBPS[:MAXKBPS], e.g. 4:vbr:2000:4000", false, "");
+
     cmdLine.add<std::string>("feedback", 0, "stream: resolve encode feedback, 'off' scans the bitstream", false, m_FeedbackArg, cmdline::oneof<std::string>("on", "off"));
     cmdLine.add<std::string>("av1Info", 0, "stream: AV1 decode info source, metadata uses the submitted descriptions only (D3D12)", false, m_Av1InfoArg, cmdline::oneof<std::string>("auto", "header", "metadata"));
+
     cmdLine.add<std::string>("h264Ids", 0, "stream: H.264 SPS,PPS ids", false, m_H264IdsArg);
     cmdLine.add<uint32_t>("h264PpsRefs", 0, "stream: H.264 PPS num_ref_idx_l0_default_active_minus1", false, 0);
     cmdLine.add<uint32_t>("codedAlign", 0, "stream: minimum alignment of the coded size", false, 1);
+
     cmdLine.add<uint32_t>("qpMin", 0, "stream: CBR/VBR QP range minimum", false, 0);
     cmdLine.add<uint32_t>("qpMax", 0, "stream: CBR/VBR QP range maximum", false, 0);
     cmdLine.add<uint32_t>("maxFrameBits", 0, "stream: CBR/VBR maximum frame size in bits", false, 0);
     cmdLine.add<uint32_t>("vbvMs", 0, "stream: CBR/VBR virtual buffer size in ms", false, 0);
     cmdLine.add<uint32_t>("vbvInitialMs", 0, "stream: CBR/VBR initial virtual buffer fullness in ms", false, 0);
+
     cmdLine.add<std::string>("picturePlanes", 0, "video picture barriers address the planes with ALL, COLOR or PLANES (PLANE_0 | PLANE_1)", false, "all", cmdline::oneof<std::string>("all", "color", "planes"));
     cmdLine.add("enhancedBarriers", 0, "D3D12: use enhanced barriers (off by default for the video queues)");
+
     cmdLine.add<std::string>("h265Ids", 0, "stream: H.265 VPS,SPS,PPS ids", false, m_H265IdsArg);
     cmdLine.add("h265DefaultParams", 0, "stream: create the H.265 encode session without parameter sets (backend defaults, level by size)");
     cmdLine.add("noH265ListsModification", 0, "stream: clear the H.265 PPS lists_modification_present_flag");
     cmdLine.add("noReverseRefs", 0, "stream: H.265 encode references are always passed in the same order");
     cmdLine.add("noReverseDecodeRefs", 0, "stream: H.265 decode references are always passed in the same order");
+
     cmdLine.add<std::string>("decodeFile", 0, "headless: decode an AV1 OBU file (one OBU_FRAME per picture, e.g. from libaom) instead of encoding", false, "");
     cmdLine.add<std::string>("refYuv", 0, "decodeFile: NV12 reference of the shown pictures, the decode must be bit-exact", false, "");
+
     cmdLine.add("verbose", 0, "headless: log every picture before it is submitted");
     cmdLine.add("encodeOnly", 0, "stream: skip the decoder (the encoded stream is still dumped)");
     cmdLine.add<std::string>("dump", 0, "headless: write stream, decoded.yuv, source.yuv and frames.csv of every case into this directory", false, "");
@@ -295,36 +337,25 @@ void Sample::InitCmdLine(cmdline::parser& cmdLine) {
     cmdLine.add<std::string>("name", 0, "stream: name of the run (dump subdirectory)", false, m_NameArg);
 }
 
-static bool ParseIds(const std::string& text, uint32_t* values, uint32_t count) {
-    uint32_t parsed = 0;
-    const char* p = text.c_str();
-    while (*p && parsed < count) {
-        char* end = nullptr;
-        const unsigned long value = std::strtoul(p, &end, 10);
-        if (end == p || value > 255)
-            return false;
-        values[parsed++] = (uint32_t)value;
-        p = *end == ',' ? end + 1 : end;
-    }
-    return parsed == count && !*p;
-}
-
 void Sample::ReadCmdLine(cmdline::parser& cmdLine) {
     m_CodecArg = cmdLine.get<std::string>("codec");
     m_AV1FrameArg = cmdLine.get<std::string>("av1Frame");
     m_H26FrameArg = cmdLine.get<std::string>("h26Frame");
+
     m_VideoWidth = cmdLine.get<uint32_t>("videoWidth");
     m_VideoHeight = cmdLine.get<uint32_t>("videoHeight");
     if (!cmdLine.exist("videoWidth") && cmdLine.exist("width"))
         m_VideoWidth = m_OutputResolution.x;
     if (!cmdLine.exist("videoHeight") && cmdLine.exist("height"))
         m_VideoHeight = m_OutputResolution.y;
+
     m_QpI = cmdLine.get<uint32_t>("qpI");
     m_QpP = cmdLine.get<uint32_t>("qpP");
     m_QpB = cmdLine.get<uint32_t>("qpB");
     m_AV1BaseQIndex = cmdLine.get<uint32_t>("av1BaseQIndex");
     m_Lossless = cmdLine.exist("lossless");
     m_RequireVideoRoundTrip = cmdLine.exist("requireVideoRoundTrip");
+
     m_Codec = m_CodecArg == "H265" ? SampleCodec::H265 : (m_CodecArg == "AV1" ? SampleCodec::AV1 : SampleCodec::H264);
     m_H26FrameMode = m_H26FrameArg == "B" ? video_sample::VisualFrameMode::B : (m_H26FrameArg == "P" ? video_sample::VisualFrameMode::P : video_sample::VisualFrameMode::IDR);
     m_AV1PFrameVisual = m_Codec == SampleCodec::AV1 && m_AV1FrameArg == "P";
@@ -351,15 +382,20 @@ void Sample::ReadCmdLine(cmdline::parser& cmdLine) {
     options.config.reverseDecodeReferences = !cmdLine.exist("noReverseDecodeRefs");
     options.config.codedAlignment = std::max(cmdLine.get<uint32_t>("codedAlign"), 1u);
     options.config.h264PpsRefIdxL0DefaultActiveMinus1 = (uint8_t)cmdLine.get<uint32_t>("h264PpsRefs");
+
     const std::string decodeDpb = cmdLine.get<std::string>("decodeDpb");
     options.config.decodeDpb = decodeDpb == "coincide" ? video_sample::DecodeDpbMode::COINCIDE : (decodeDpb == "distinct" ? video_sample::DecodeDpbMode::DISTINCT : video_sample::DecodeDpbMode::AUTO);
+
     const std::string dpbLayout = cmdLine.get<std::string>("dpbLayout");
     options.config.dpbLayout = dpbLayout == "array" ? video_sample::DpbLayout::ARRAY : (dpbLayout == "separate" ? video_sample::DpbLayout::SEPARATE : video_sample::DpbLayout::AUTO);
+
     options.config.encodeInputOutputOnly = cmdLine.get<std::string>("encodeInput") == "outputOnly";
     options.config.encodeFeedback = cmdLine.get<std::string>("feedback") == "on";
+
     const std::string av1Info = cmdLine.get<std::string>("av1Info");
     options.config.av1Info = av1Info == "header" ? video_sample::Av1InfoMode::HEADER : (av1Info == "metadata" ? video_sample::Av1InfoMode::METADATA : video_sample::Av1InfoMode::AUTO);
     options.config.h265DefaultParameters = cmdLine.exist("h265DefaultParams");
+
     uint32_t h264Ids[2] = {};
     uint32_t h265Ids[3] = {};
     if (!ParseIds(cmdLine.get<std::string>("h264Ids"), h264Ids, 2) || !ParseIds(cmdLine.get<std::string>("h265Ids"), h265Ids, 3))
@@ -383,6 +419,7 @@ void Sample::ReadCmdLine(cmdline::parser& cmdLine) {
     options.quality.qpB = m_QpB;
     options.quality.av1BaseQIndex = m_AV1BaseQIndex;
     options.quality.lossless = m_Lossless;
+
     const std::string rc = cmdLine.get<std::string>("rc");
     options.quality.rateControl.kind = rc == "cbr" ? video_sample::RateControlKind::CBR : (rc == "vbr" ? video_sample::RateControlKind::VBR : video_sample::RateControlKind::CQP);
     options.quality.rateControl.bitrateKbps = cmdLine.get<uint32_t>("bitrate");
@@ -392,6 +429,7 @@ void Sample::ReadCmdLine(cmdline::parser& cmdLine) {
     options.quality.rateControl.maxFrameBits = cmdLine.get<uint32_t>("maxFrameBits");
     options.quality.rateControl.vbvMs = cmdLine.get<uint32_t>("vbvMs");
     options.quality.rateControl.vbvInitialMs = cmdLine.get<uint32_t>("vbvInitialMs");
+
     m_EnhancedBarriers = cmdLine.exist("enhancedBarriers");
     const std::string picturePlanes = cmdLine.get<std::string>("picturePlanes");
     video_sample::g_PicturePlanes = picturePlanes == "color" ? nri::PlaneBits::COLOR : (picturePlanes == "planes" ? (nri::PlaneBits::PLANE_0 | nri::PlaneBits::PLANE_1) : nri::PlaneBits::ALL);
@@ -419,6 +457,7 @@ void Sample::ReadCmdLine(cmdline::parser& cmdLine) {
         std::fprintf(stderr, "%s\n", m_VideoStatus.c_str());
         std::exit(NRIF_FAIL);
     }
+
     const uint32_t minCodecQp = m_Codec == SampleCodec::AV1 ? 1 : 0;
     const uint32_t maxCodecQp = m_Codec == SampleCodec::AV1 ? 255 : 51;
     if (m_QpI < minCodecQp || m_QpI > maxCodecQp || m_QpP < minCodecQp || m_QpP > maxCodecQp || m_QpB < minCodecQp || m_QpB > maxCodecQp || m_AV1BaseQIndex < minCodecQp || m_AV1BaseQIndex > 255) {
@@ -454,6 +493,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     m_VideoConfig.h26FrameMode = m_H26FrameMode;
     m_VideoConfig.hasBFrames = m_Codec != SampleCodec::AV1 && m_H26FrameMode == video_sample::VisualFrameMode::B;
     m_VideoConfig.referenceNum = m_VideoConfig.hasBFrames ? 2 : 1;
+
     m_VideoQuality.qpI = m_QpI;
     m_VideoQuality.qpP = m_QpP;
     m_VideoQuality.qpB = m_QpB;
@@ -487,6 +527,7 @@ bool Sample::InitializeGraphics(nri::GraphicsAPI graphicsAPI) {
     const nri::AdapterDesc& selectedAdapter = adapterDesc[std::min(m_AdapterIndex, adapterDescsNum - 1)];
     if (!(selectedAdapter.supportedGraphicsAPIs & graphicsAPI))
         exit(NRIF_SKIP);
+
     m_VideoQueuesRequested = graphicsAPI != nri::GraphicsAPI::D3D11 && selectedAdapter.queueNum[(uint32_t)nri::QueueType::VIDEO_ENCODE] && selectedAdapter.queueNum[(uint32_t)nri::QueueType::VIDEO_DECODE];
 
     nri::QueueFamilyDesc queueFamilies[3] = {};
@@ -501,7 +542,6 @@ bool Sample::InitializeGraphics(nri::GraphicsAPI graphicsAPI) {
     }
 
     nri::DeviceCreationDesc deviceCreationDesc = {};
-
     deviceCreationDesc.graphicsAPI = graphicsAPI;
     deviceCreationDesc.enableGraphicsAPIValidation = m_DebugAPI;
     deviceCreationDesc.enableNRIValidation = m_DebugNRI;
@@ -519,6 +559,7 @@ bool Sample::InitializeGraphics(nri::GraphicsAPI graphicsAPI) {
     NRI_ABORT_ON_FAILURE(nri::nriGetInterface(*m_Device, NRI_INTERFACE(nri::HelperInterface), (nri::HelperInterface*)&NRI));
     NRI_ABORT_ON_FAILURE(nri::nriGetInterface(*m_Device, NRI_INTERFACE(nri::StreamerInterface), (nri::StreamerInterface*)&NRI));
     NRI_ABORT_ON_FAILURE(nri::nriGetInterface(*m_Device, NRI_INTERFACE(nri::SwapChainInterface), (nri::SwapChainInterface*)&NRI));
+
     m_Nv12Layout = MakeNv12BufferLayout(NRI.GetDeviceDesc(*m_Device), m_VideoWidth, m_VideoHeight);
 
     nri::StreamerDesc streamerDesc = {};
@@ -528,7 +569,6 @@ bool Sample::InitializeGraphics(nri::GraphicsAPI graphicsAPI) {
     streamerDesc.queuedFrameNum = GetQueuedFrameNum();
     streamerDesc.hostDataCapacity = IMGUI_HOST_DATA_CAPACITY;
     NRI_ABORT_ON_FAILURE(NRI.CreateStreamer(*m_Device, streamerDesc, m_Streamer));
-
     NRI_ABORT_ON_FAILURE(NRI.GetQueue(*m_Device, nri::QueueType::GRAPHICS, 0, m_GraphicsQueue));
     NRI_ABORT_ON_FAILURE(NRI.CreateFence(*m_Device, {}, m_FrameFence));
 
@@ -549,7 +589,6 @@ bool Sample::InitializeGraphics(nri::GraphicsAPI graphicsAPI) {
 
     for (uint32_t i = 0; i < swapChainTextureNum; i++) {
         nri::TextureViewDesc textureViewDesc = {swapChainTextures[i], nri::TextureView::COLOR_ATTACHMENT, m_SwapChainFormat};
-
         nri::Descriptor* colorAttachment = nullptr;
         NRI_ABORT_ON_FAILURE(NRI.CreateTextureView(textureViewDesc, colorAttachment));
 
@@ -652,10 +691,12 @@ bool Sample::GeneratePatternWithCompute(const PatternConstants& constants, nri::
 
             nri::SetRootConstantsDesc rootConstants = {0, &constants, sizeof(PatternConstants)};
             NRI.CmdBarrier(commandBuffer, barrierDesc);
+
             NRI.CmdSetPipelineLayout(commandBuffer, nri::BindPoint::COMPUTE, *m_GeneratePipelineLayout);
             NRI.CmdSetDescriptorSet(commandBuffer, descriptorSet);
             NRI.CmdSetPipeline(commandBuffer, *m_GenerateComputePipeline);
             NRI.CmdSetRootConstants(commandBuffer, rootConstants);
+
             NRI.CmdDispatch(commandBuffer, {dispatchX, dispatchY, 1});
 
             bufferBarrier.before = {nri::AccessBits::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER};
@@ -688,7 +729,6 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
     previewTextureDesc.mipNum = 1;
     previewTextureDesc.layerNum = 1;
     previewTextureDesc.usage = nri::TextureUsageBits::SHADER_RESOURCE | nri::TextureUsageBits::SHADER_RESOURCE_STORAGE;
-
     if (!m_SourcePreviewTexture) {
         if (NRI.CreateCommittedTexture(*m_Device, nri::MemoryLocation::DEVICE, 0.0f, previewTextureDesc, m_SourcePreviewTexture) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create source preview texture";
@@ -696,7 +736,6 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
         }
         NRI.SetDebugName(m_SourcePreviewTexture, "VideoSourcePreviewTexture");
     }
-
     if (!m_DecodePreviewTexture) {
         if (NRI.CreateCommittedTexture(*m_Device, nri::MemoryLocation::DEVICE, 0.0f, previewTextureDesc, m_DecodePreviewTexture) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create decode preview texture";
@@ -735,14 +774,12 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
 
     nri::TextureViewDesc sourceTextureViewDesc = {m_SourcePreviewTexture, nri::TextureView::TEXTURE, previewTextureDesc.format};
     nri::TextureViewDesc decodeTextureViewDesc = {m_DecodePreviewTexture, nri::TextureView::TEXTURE, previewTextureDesc.format};
-
     if (!m_SourcePreviewTextureView) {
         if (NRI.CreateTextureView(sourceTextureViewDesc, m_SourcePreviewTextureView) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create source preview ImGui texture view";
             return false;
         }
     }
-
     if (!m_DecodePreviewTextureView) {
         if (NRI.CreateTextureView(decodeTextureViewDesc, m_DecodePreviewTextureView) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create decode preview ImGui texture view";
@@ -752,14 +789,12 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
 
     nri::TextureViewDesc sourceStorageTextureViewDesc = {m_SourcePreviewTexture, nri::TextureView::STORAGE_TEXTURE, nri::Format::RGBA8_UNORM};
     nri::TextureViewDesc decodeStorageTextureViewDesc = {m_DecodePreviewTexture, nri::TextureView::STORAGE_TEXTURE, nri::Format::RGBA8_UNORM};
-
     if (!m_SourcePreviewStorage) {
         if (NRI.CreateTextureView(sourceStorageTextureViewDesc, m_SourcePreviewStorage) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create source preview storage texture view";
             return false;
         }
     }
-
     if (!m_DecodePreviewStorage) {
         if (NRI.CreateTextureView(decodeStorageTextureViewDesc, m_DecodePreviewStorage) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create decode preview storage texture view";
@@ -771,7 +806,6 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
         nri::BufferDesc uploadBufferDesc = {};
         uploadBufferDesc.size = m_Nv12Layout.totalSizeBytes;
         uploadBufferDesc.usage = nri::BufferUsageBits::SHADER_RESOURCE_STORAGE;
-
         if (NRI.CreateCommittedBuffer(*m_Device, nri::MemoryLocation::DEVICE, 0.0f, uploadBufferDesc, m_UploadBuffer) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create compute NV12 buffer";
             return false;
@@ -784,7 +818,6 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
         uploadBufferViewDesc.format = nri::Format::R32_UINT;
         uploadBufferViewDesc.type = nri::BufferView::STORAGE_BUFFER;
         uploadBufferViewDesc.size = NRI.GetBufferDesc(*m_UploadBuffer).size;
-
         if (NRI.CreateBufferView(uploadBufferViewDesc, m_UploadBufferView) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create compute NV12 buffer view";
             return false;
@@ -971,7 +1004,9 @@ bool Sample::TryRunRoundTrip(float timeSec) {
 
     char message[128] = {};
     std::snprintf(message, sizeof(message), "%s encode/decode round trip complete, encoded %llu bytes", GetCodecName(m_Codec), (unsigned long long)encodedFrame.feedback.encodedBitstreamWrittenBytes);
+
     m_VideoStatus = message;
+
     if (!m_SmokeRoundTripComplete) {
         std::printf("VIDEO_ROUND_TRIP_OK: %s\n", message);
         m_SmokeRoundTripComplete = true;
@@ -1015,12 +1050,12 @@ int32_t Sample::RunHeadless(nri::GraphicsAPI graphicsAPI) {
         cases.push_back(base);
     else {
         // An exact name selects one case, otherwise the filter is a substring
-        const std::vector<StreamOptions> all = MakeMatrixCases(base);
-        bool isExact = false;
-        for (const StreamOptions& options : all)
-            isExact = isExact || options.name == m_CaseFilter;
-        for (const StreamOptions& options : all) {
-            if (m_CaseFilter.empty() || (isExact ? options.name == m_CaseFilter : options.name.find(m_CaseFilter) != std::string::npos))
+        const std::vector<StreamOptions> matrixCases = MakeMatrixCases(base);
+        bool hasExactMatch = false;
+        for (const StreamOptions& options : matrixCases)
+            hasExactMatch = hasExactMatch || options.name == m_CaseFilter;
+        for (const StreamOptions& options : matrixCases) {
+            if (m_CaseFilter.empty() || (hasExactMatch ? options.name == m_CaseFilter : options.name.find(m_CaseFilter) != std::string::npos))
                 cases.push_back(options);
         }
     }
@@ -1068,15 +1103,6 @@ void Sample::LatencySleep(uint32_t frameIndex) {
 
     NRI.Wait(*m_FrameFence, waitValue);
     NRI.ResetCommandAllocator(*queuedFrame.commandAllocator);
-}
-
-void Sample::DrawTexturePanel(const char* label, nri::Descriptor* texture, const ImVec2& size) {
-    ImGui::Text("%s", label);
-    if (!texture) {
-        ImGui::Text("Not ready");
-        return;
-    }
-    ImGui::Image((ImTextureID)texture, size);
 }
 
 void Sample::PrepareFrame(uint32_t) {
@@ -1214,6 +1240,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         NRI.CmdBeginRendering(commandBuffer, renderingDesc);
         CmdDrawImgui(commandBuffer, imguiRenderData, swapChainTexture.attachmentFormat, 1.0f, true);
+
         NRI.CmdEndRendering(commandBuffer);
 
         textureBarriers.before = textureBarriers.after;

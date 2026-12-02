@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Clear the swap chain to red, then use attachment clears to paint green and blue horizontal bands.
+
 #include "NRIFramework.h"
 
 #include <array>
@@ -11,8 +13,7 @@ struct QueuedFrame {
 
 class Sample : public SampleBase {
 public:
-    Sample() {
-    }
+    Sample() = default;
 
     ~Sample();
 
@@ -182,7 +183,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::RenderingDesc renderingDesc = {};
         renderingDesc.colorNum = 1;
         renderingDesc.colors = &colorAttachmentDesc;
-
         NRI.CmdBeginRendering(commandBuffer, renderingDesc);
         {
             helper::Annotation annotation(NRI, commandBuffer, "Clear");
@@ -191,24 +191,23 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             clearDesc.colorAttachmentIndex = 0;
             clearDesc.planes = nri::PlaneBits::COLOR;
 
-            nri::Dim_t w = (nri::Dim_t)GetOutputResolution().x;
-            nri::Dim_t h = (nri::Dim_t)GetOutputResolution().y;
-            nri::Dim_t h3 = h / 3;
-            int16_t y = (int16_t)h3;
+            nri::Dim_t width = (nri::Dim_t)GetOutputResolution().x;
+            nri::Dim_t height = (nri::Dim_t)GetOutputResolution().y;
+            nri::Dim_t bandHeight = height / 3;
+            int16_t bandOffset = (int16_t)bandHeight;
 
             clearDesc.value.color.f = {0.0f, 1.0f, 0.0f, 1.0f};
-            nri::Rect rect2 = {0, y, w, h3};
-            NRI.CmdClearAttachments(commandBuffer, &clearDesc, 1, &rect2, 1);
+            nri::Rect middleBand = {0, bandOffset, width, bandHeight};
+            NRI.CmdClearAttachments(commandBuffer, &clearDesc, 1, &middleBand, 1);
 
             clearDesc.value.color.f = {0.0f, 0.0f, 1.0f, 1.0f};
-            nri::Rect rect3 = {0, static_cast<int16_t>(y * 2), w, h3};
-            NRI.CmdClearAttachments(commandBuffer, &clearDesc, 1, &rect3, 1);
+            nri::Rect bottomBand = {0, static_cast<int16_t>(bandOffset * 2), width, bandHeight};
+            NRI.CmdClearAttachments(commandBuffer, &clearDesc, 1, &bottomBand, 1);
         }
         NRI.CmdEndRendering(commandBuffer);
 
         textureBarriers.before = textureBarriers.after;
         textureBarriers.after = {nri::AccessBits::NONE, nri::Layout::PRESENT, nri::StageBits::NONE};
-
         NRI.CmdBarrier(commandBuffer, barrierDesc);
     }
     NRI.EndCommandBuffer(commandBuffer);
@@ -228,7 +227,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         queueSubmitDesc.commandBufferNum = 1;
         queueSubmitDesc.signalFences = &renderingFinishedFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 
@@ -243,7 +241,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::QueueSubmitDesc queueSubmitDesc = {};
         queueSubmitDesc.signalFences = &signalFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 }

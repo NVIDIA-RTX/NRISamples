@@ -1,10 +1,12 @@
 // © 2026 NVIDIA Corporation
 
+// Read back timestamp and empty occlusion queries, then request a calibrated timestamp pair.
+
 #include "TestShared.h"
 
 namespace {
 
-bool Run(test::Context& context, const test::Settings& settings) {
+static inline bool Run(test::Context& context, const test::Settings& settings) {
     if (!context.Initialize(settings) || context.skipped)
         return context.skipped;
 
@@ -97,9 +99,12 @@ bool Run(test::Context& context, const test::Settings& settings) {
         renderingDesc.colors = &attachmentDesc;
         renderingDesc.colorNum = 1;
         context.core.CmdBeginRendering(*commandBuffer, renderingDesc);
+
+        // No draws between begin/end: the occlusion result must be zero.
         context.core.CmdBeginQuery(*commandBuffer, *occlusionPool, 0);
         context.core.CmdEndQuery(*commandBuffer, *occlusionPool, 0);
         context.core.CmdEndRendering(*commandBuffer);
+
         context.core.CmdCopyQueries(*commandBuffer, *occlusionPool, 0, 1, *occlusionReadback, 0);
     }
 

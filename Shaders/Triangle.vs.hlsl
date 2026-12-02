@@ -21,7 +21,6 @@ outputVS main
 )
 {
     outputVS output;
-
     output.position.xy = inPos * scale;
     output.position.zw = float2( 0.0, 1.0 );
     output.texCoord = inTexCoord;

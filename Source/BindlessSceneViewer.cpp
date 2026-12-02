@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Render a scene with bindless resources and compare CPU draw submission with GPU-generated indirect draws.
+
 #ifdef _WIN32
 #    include <d3d12.h> // RemoveDevice
 #endif
@@ -43,8 +45,7 @@ struct QueuedFrame {
 
 class Sample : public SampleBase {
 public:
-    Sample() {
-    }
+    Sample() = default;
 
     ~Sample() {
         Destroy();
@@ -108,17 +109,17 @@ void Sample::Destroy() {
             NRI.DestroyDescriptor(swapChainTexture.colorAttachment);
         }
 
-        for (size_t i = 0; i < m_Descriptors.size(); i++)
-            NRI.DestroyDescriptor(m_Descriptors[i]);
+        for (nri::Descriptor* descriptor : m_Descriptors)
+            NRI.DestroyDescriptor(descriptor);
 
-        for (size_t i = 0; i < m_Textures.size(); i++)
-            NRI.DestroyTexture(m_Textures[i]);
+        for (nri::Texture* texture : m_Textures)
+            NRI.DestroyTexture(texture);
 
-        for (size_t i = 0; i < m_Buffers.size(); i++)
-            NRI.DestroyBuffer(m_Buffers[i]);
+        for (nri::Buffer* buffer : m_Buffers)
+            NRI.DestroyBuffer(buffer);
 
-        for (size_t i = 0; i < m_MemoryAllocations.size(); i++)
-            NRI.FreeMemory(m_MemoryAllocations[i]);
+        for (nri::Memory* memory : m_MemoryAllocations)
+            NRI.FreeMemory(memory);
 
         NRI.DestroyPipeline(m_Pipeline);
         NRI.DestroyPipeline(m_ComputePipeline);
@@ -254,7 +255,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
             // We know that all shaders are not SM 6.8, so emulation is needed for D3D12 and Metal (DXIL)
             if (deviceDesc.graphicsAPI == nri::GraphicsAPI::D3D12 || deviceDesc.graphicsAPI == nri::GraphicsAPI::METAL)
                 pipelineLayoutDesc.flags = nri::PipelineLayoutBits::ENABLE_DRAW_PARAMETERS_EMULATION;
-
             NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_GraphicsPipelineLayout));
         }
 
@@ -278,7 +278,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
             pipelineLayoutDesc.descriptorSetNum = helper::GetCountOf(descriptorSetDescs);
             pipelineLayoutDesc.descriptorSets = descriptorSetDescs;
             pipelineLayoutDesc.shaderStages = nri::StageBits::COMPUTE_SHADER;
-
             NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_ComputePipelineLayout));
         }
 
@@ -400,7 +399,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
         textureDesc.width = (uint16_t)GetOutputResolution().x;
         textureDesc.height = (uint16_t)GetOutputResolution().y;
         textureDesc.mipNum = 1;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, textureDesc, depthTexture));
         m_Textures.push_back(depthTexture);
     }
@@ -596,7 +594,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
 
         // Depth buffer
         nri::TextureViewDesc textureViewDesc = {depthTexture, nri::TextureView::DEPTH_STENCIL_ATTACHMENT, m_DepthFormat};
-
         NRI_ABORT_ON_FAILURE(NRI.CreateTextureView(textureViewDesc, m_DepthAttachment));
         m_Descriptors.push_back(m_DepthAttachment);
     }
@@ -613,7 +610,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
         descriptorPoolDesc.bufferMaxNum = 3 * 2 * TEST;
         descriptorPoolDesc.structuredBufferMaxNum = 4 * 2 * TEST;
         descriptorPoolDesc.constantBufferMaxNum = GetQueuedFrameNum();
-
         NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 
@@ -763,7 +759,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
         nri::QueryPoolDesc queryPoolDesc = {};
         queryPoolDesc.queryType = nri::QueryType::PIPELINE_STATISTICS;
         queryPoolDesc.capacity = 1;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateQueryPool(*m_Device, queryPoolDesc, m_QueryPool));
     }
 
@@ -878,7 +873,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         textureBarrier.after = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::COLOR_ATTACHMENT};
 
         nri::BufferBarrierDesc bufferBarriers[2] = {};
-
         bufferBarriers[0].buffer = m_Buffers[INDIRECT_BUFFER];
         bufferBarriers[0].before = {nri::AccessBits::ARGUMENT_BUFFER, nri::StageBits::INDIRECT};
         bufferBarriers[0].after = {nri::AccessBits::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER};
@@ -902,7 +896,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         NRI.CmdBarrier(commandBuffer, barrierDesc);
 
-        // Simple culling (actually no culling)
+        // Generate one indirect draw per instance; this example does not reject invisible instances.
         if (m_UseGPUDrawGeneration) {
             CullingConstants cullingConstants = {};
             cullingConstants.DrawCount = (uint32_t)m_Scene.instances.size();
@@ -914,8 +908,8 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
             nri::SetRootConstantsDesc rootConstants = {0, &cullingConstants, sizeof(cullingConstants)};
             NRI.CmdSetRootConstants(commandBuffer, rootConstants);
-
             NRI.CmdSetPipeline(commandBuffer, *m_ComputePipeline);
+
             NRI.CmdDispatch(commandBuffer, {1, 1, 1});
 
             // Transition from UAV to indirect argument
@@ -924,7 +918,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
             bufferBarriers[1].before = bufferBarriers[1].after;
             bufferBarriers[1].after = {nri::AccessBits::ARGUMENT_BUFFER, nri::StageBits::INDIRECT};
-
             NRI.CmdBarrier(commandBuffer, computeBarrierGroupDesc);
         }
 
@@ -942,7 +935,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 clearDescs[0].value.color.f = {0.0f, 0.63f, 1.0f};
                 clearDescs[1].planes = nri::PlaneBits::DEPTH;
                 clearDescs[1].value.depthStencil.depth = CLEAR_DEPTH;
-
                 NRI.CmdClearAttachments(commandBuffer, clearDescs, helper::GetCountOf(clearDescs), nullptr, 0);
 
                 const nri::Viewport viewport = {0.0f, 0.0f, (float)windowWidth, (float)windowHeight, 0.0f, 1.0f};
@@ -958,8 +950,8 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
                 nri::SetDescriptorSetDesc materialSet = {MATERIAL_DESCRIPTOR_SET, m_DescriptorSets[GetQueuedFrameNum()]};
                 NRI.CmdSetDescriptorSet(commandBuffer, materialSet);
-
                 NRI.CmdSetPipeline(commandBuffer, *m_Pipeline);
+
                 NRI.CmdSetIndexBuffer(commandBuffer, *m_Buffers[INDEX_BUFFER], 0, sizeof(utils::Index) == 2 ? nri::IndexType::UINT16 : nri::IndexType::UINT32);
 
                 nri::VertexBufferDesc vertexBufferDesc = {};
@@ -984,6 +976,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         // End query
         if (m_QueryPool) {
             NRI.CmdEndQuery(commandBuffer, *m_QueryPool, 0);
+
             NRI.CmdCopyQueries(commandBuffer, *m_QueryPool, 0, 1, *m_Buffers[READBACK_BUFFER], 0);
         }
 
@@ -1022,7 +1015,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         queueSubmitDesc.commandBufferNum = 1;
         queueSubmitDesc.signalFences = &renderingFinishedFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 
@@ -1047,7 +1039,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::QueueSubmitDesc queueSubmitDesc = {};
         queueSubmitDesc.signalFences = &signalFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 }

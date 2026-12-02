@@ -21,6 +21,8 @@ public:
     Decoder& operator=(const Decoder&) = delete;
 
     bool Initialize(const VideoContext& context, const VideoConfig& config, const VideoSize& size, const CodecParameters& codecParameters);
+
+    // On success, the requested NV12 readback buffer is ready for CPU use.
     bool Decode(const DecodeRequest& request, DecodedFrame& decodedFrame);
 
     bool IsReady() const {
@@ -57,10 +59,12 @@ private:
 
     nri::VideoSession* m_Session = nullptr;
     nri::VideoSessionParameters* m_Parameters = nullptr;
+
     std::vector<nri::Texture*> m_Textures;
     PictureSlot m_Dpb[MAX_DPB_SLOT_NUM] = {};
     PictureSlot m_Output = {}; // distinct mode, or film grain without distinct mode
     uint32_t m_DpbSlotNum = 0;
+
     nri::Buffer* m_DecodeBitstreamBuffer = nullptr;
 
     bool m_Ready = false;

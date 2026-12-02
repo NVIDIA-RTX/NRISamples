@@ -1,10 +1,13 @@
 // © 2026 NVIDIA Corporation
 
+// Create graphics pipeline variants and exercise dynamic state on the base pipeline.
+// This checks API command coverage without comparing rendered pixels.
+
 #include "TestShared.h"
 
 namespace {
 
-bool CreatePipeline(test::Context& context, const nri::GraphicsPipelineDesc& desc) {
+static inline bool CreatePipeline(test::Context& context, const nri::GraphicsPipelineDesc& desc) {
     nri::Pipeline* pipeline = nullptr;
     TEST_CHECK(context.core.CreateGraphicsPipeline(*context.device, desc, pipeline));
     context.Track(pipeline);
@@ -12,7 +15,7 @@ bool CreatePipeline(test::Context& context, const nri::GraphicsPipelineDesc& des
     return true;
 }
 
-bool Run(test::Context& context, const test::Settings& settings) {
+static inline bool Run(test::Context& context, const test::Settings& settings) {
     if (!context.Initialize(settings) || context.skipped)
         return context.skipped;
 
@@ -66,7 +69,6 @@ bool Run(test::Context& context, const test::Settings& settings) {
     graphicsPipelineDesc.outputMerger = outputMerger;
     graphicsPipelineDesc.shaders = shaders;
     graphicsPipelineDesc.shaderNum = 2;
-
     nri::Pipeline* pipeline = nullptr;
     TEST_CHECK(context.core.CreateGraphicsPipeline(*context.device, graphicsPipelineDesc, pipeline));
     context.Track(pipeline);
@@ -164,6 +166,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
     textureBarriers[0].after = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::COLOR_ATTACHMENT, nri::StageBits::COLOR_ATTACHMENT};
     textureBarriers[0].mipNum = 1;
     textureBarriers[0].layerNum = 1;
+
     textureBarriers[1].texture = depthTexture;
     textureBarriers[1].after = {nri::AccessBits::DEPTH_STENCIL_ATTACHMENT, nri::Layout::DEPTH_STENCIL_ATTACHMENT, nri::StageBits::DEPTH_STENCIL_ATTACHMENT};
     textureBarriers[1].mipNum = 1;
@@ -178,20 +181,22 @@ bool Run(test::Context& context, const test::Settings& settings) {
     color.descriptor = colorAttachment;
     color.loadOp = nri::LoadOp::CLEAR;
     color.storeOp = nri::StoreOp::STORE;
+
     nri::AttachmentDesc depthStencil = {};
     depthStencil.descriptor = depthAttachment;
     depthStencil.clearValue.depthStencil = {1.0f, 0};
     depthStencil.loadOp = nri::LoadOp::CLEAR;
     depthStencil.storeOp = nri::StoreOp::STORE;
+
     nri::RenderingDesc renderingDesc = {};
     renderingDesc.colors = &color;
     renderingDesc.colorNum = 1;
     renderingDesc.depth = depthStencil;
     renderingDesc.stencil = depthStencil;
     context.core.CmdBeginRendering(*commandBuffer, renderingDesc);
-
     context.core.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::GRAPHICS, *pipelineLayout);
     context.core.CmdSetPipeline(*commandBuffer, *pipeline);
+
     const nri::Viewport viewport = {0.0f, 0.0f, 64.0f, 64.0f, 0.0f, 1.0f};
     const nri::Rect scissor = {0, 0, 64, 64};
     const nri::Color32f blendConstants = {0.25f, 0.5f, 0.75f, 1.0f};
@@ -199,14 +204,18 @@ bool Run(test::Context& context, const test::Settings& settings) {
     context.core.CmdSetScissors(*commandBuffer, &scissor, 1);
     context.core.CmdSetStencilReference(*commandBuffer, 1, 2);
     context.core.CmdSetBlendConstants(*commandBuffer, blendConstants);
+
     if (context.deviceDesc->features.depthBoundsTest)
         context.core.CmdSetDepthBounds(*commandBuffer, 0.0f, 1.0f);
+
     if (context.deviceDesc->features.dynamicDepthBias) {
         const nri::DepthBiasDesc depthBias = {1.0f, 0.0f, 1.0f};
         context.core.CmdSetDepthBias(*commandBuffer, depthBias);
     }
+
     context.core.CmdDraw(*commandBuffer, {3, 1, 0, 0});
     context.core.CmdEndRendering(*commandBuffer);
+
     TEST_CHECK(context.SubmitAndWait(*queue, *commandBuffer));
 
     return test::Report("graphics pipeline states", true);

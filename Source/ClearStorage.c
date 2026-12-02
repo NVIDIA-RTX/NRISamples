@@ -1,5 +1,8 @@
 // © 2021 NVIDIA Corporation
 
+// Standalone C example: bind storage descriptors and clear a buffer and texture.
+// This exercises the clear commands without checking the resulting contents.
+
 #include <memory.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +34,7 @@ int main(int argc, char** argv) {
     bool debugAPI = false;
     bool debugNRI = false;
     uint32_t adapterIndex = 0;
+
     for (int i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "--api=D3D11"))
             graphicsAPI = NriGraphicsAPI_D3D11;
@@ -193,7 +197,6 @@ int main(int argc, char** argv) {
     {
         NRI_ABORT_ON_FAILURE(iCore.CreateCommandAllocator(queue, &commandAllocator));
         NRI_ABORT_ON_FAILURE(iCore.CreateCommandBuffer(commandAllocator, &commandBuffer));
-
         iCore.BeginCommandBuffer(commandBuffer, descriptorPool); // A descriptor pool with the resources must be bound
         {
             // Required synchronization

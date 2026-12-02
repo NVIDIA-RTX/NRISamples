@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Enumerate adapters and print their capabilities through the C interface.
+
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +39,7 @@ static const char* architectures[] = {
     if (result != NriResult_SUCCESS) \
         exit(NRIF_FAIL);
 
-void SilencePlease(NriMessage messageType, const char* file, uint32_t line, const char* message, void* userArg) {
+static inline void IgnoreMessage(NriMessage messageType, const char* file, uint32_t line, const char* message, void* userArg) {
     (void)messageType;
     (void)file;
     (void)line;
@@ -45,7 +47,7 @@ void SilencePlease(NriMessage messageType, const char* file, uint32_t line, cons
     (void)userArg;
 }
 
-void PrintSupportedGraphicsAPIs(NriGraphicsAPI supportedGraphicsAPIs) {
+static inline void PrintSupportedGraphicsAPIs(NriGraphicsAPI supportedGraphicsAPIs) {
     static const NriGraphicsAPI graphicsAPIs[] = {
         NriGraphicsAPI_NONE,
         NriGraphicsAPI_D3D11,
@@ -74,6 +76,7 @@ int main(int argc, char** argv) {
 #else
     NriGraphicsAPI graphicsAPI = NriGraphicsAPI_D3D11;
 #endif
+
     for (int i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "--api=D3D11"))
             graphicsAPI = NriGraphicsAPI_D3D11;
@@ -115,7 +118,6 @@ int main(int argc, char** argv) {
         printf("\tDriverVersion        : 0x%08X\n", adapterDesc->driverVersion);
         printf("\tUID.low              : 0x%016" PRIX64 "\n", adapterDesc->uid.low);
         printf("\tUID.high             : 0x%016" PRIX64 "\n", adapterDesc->uid.high);
-
         printf("\tSupported GAPIs      : ");
         PrintSupportedGraphicsAPIs(adapterDesc->supportedGraphicsAPIs);
         printf("\n");
@@ -129,7 +131,7 @@ int main(int argc, char** argv) {
             &(NriDeviceCreationDesc){
                 .graphicsAPI = graphicsAPI,
                 .adapterDesc = adapterDesc,
-                .callbackInterface.MessageCallback = SilencePlease,
+                .callbackInterface.MessageCallback = IgnoreMessage,
             },
             &device);
         if (result != NriResult_SUCCESS) {

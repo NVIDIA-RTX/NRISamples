@@ -28,6 +28,7 @@ void main(int2 pixelPos : SV_DispatchThreadId)
     ConstantBuffer<Constants> constants = ResourceDescriptorHeap[1];
     Texture2D<float4> src0 = ResourceDescriptorHeap[2];
     Texture2D<float4> src1 = ResourceDescriptorHeap[3];
+
     SamplerState sampler0 = SamplerDescriptorHeap[0];
     SamplerState sampler1 = SamplerDescriptorHeap[1];
 

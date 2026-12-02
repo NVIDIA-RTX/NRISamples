@@ -1,10 +1,12 @@
 // © 2023 NVIDIA Corporation
 
+// Recreate the swap chain as the window size and fullscreen state change.
+
 #include "NRIFramework.h"
 
-#define SWITCH_TIME 2.5f
+#define SWITCH_TIME       2.5f
 #define NOT_ALLOW_TEARING nri::SwapChainBits::NONE // no "ALLOW_TEARING" to avoid getting a VIDMODE switch caused by the VK driver
-#define SCALING nri::Scaling::ONE_TO_ONE // looks nicer
+#define SCALING           nri::Scaling::ONE_TO_ONE // looks nicer
 
 struct QueuedFrame {
     nri::CommandAllocator* commandAllocator;
@@ -60,8 +62,8 @@ Sample::~Sample() {
 
         NRI.DestroyFence(m_FrameFence);
 
-        for (size_t i = 0; i < m_MemoryAllocations.size(); i++)
-            NRI.FreeMemory(m_MemoryAllocations[i]);
+        for (nri::Memory* memory : m_MemoryAllocations)
+            NRI.FreeMemory(memory);
     }
 
     if (NRI.HasSwapChain())
@@ -358,7 +360,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         textureBarriers.before = textureBarriers.after;
         textureBarriers.after = {nri::AccessBits::NONE, nri::Layout::PRESENT, nri::StageBits::NONE};
-
         NRI.CmdBarrier(commandBuffer, barrierDesc);
     }
     NRI.EndCommandBuffer(commandBuffer);
@@ -378,7 +379,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         queueSubmitDesc.commandBufferNum = 1;
         queueSubmitDesc.signalFences = &renderingFinishedFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 
@@ -395,7 +395,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::QueueSubmitDesc queueSubmitDesc = {};
         queueSubmitDesc.signalFences = &signalFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 }

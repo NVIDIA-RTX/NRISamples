@@ -10,6 +10,7 @@ NRI_RESOURCE(StructuredBuffer<InstanceData>, Instances, t, 2, 0);
 NRI_FORMAT("r32ui") NRI_RESOURCE(RWBuffer<uint>, DrawCount, u, 0, 0);
 NRI_FORMAT("r32ui") NRI_RESOURCE(RWBuffer<uint>, Commands, u, 1, 0);
 
+// The CPU dispatches one group. Its threads walk all instances and share one draw counter.
 groupshared uint s_DrawCount;
 
 #define CTA_SIZE 256

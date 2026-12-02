@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Compare serial and asynchronous compute: graphics and compute run independently, then composition waits for both.
+
 #include "NRIFramework.h"
 
 #include <array>
@@ -19,8 +21,7 @@ struct Vertex {
 
 class Sample : public SampleBase {
 public:
-    Sample() {
-    }
+    Sample() = default;
 
     ~Sample();
 
@@ -58,8 +59,8 @@ Sample::~Sample() {
         NRI.DeviceWaitIdle(m_Device);
 
         for (QueuedFrame& queuedFrame : m_QueuedFrames) {
-            for (size_t i = 0; i < queuedFrame.commandBufferGraphics.size(); i++)
-                NRI.DestroyCommandBuffer(queuedFrame.commandBufferGraphics[i]);
+            for (nri::CommandBuffer* commandBuffer : queuedFrame.commandBufferGraphics)
+                NRI.DestroyCommandBuffer(commandBuffer);
 
             NRI.DestroyCommandBuffer(queuedFrame.commandBufferCompute);
             NRI.DestroyCommandAllocator(queuedFrame.commandAllocatorCompute);
@@ -82,8 +83,8 @@ Sample::~Sample() {
         NRI.DestroyFence(m_ComputeFence);
         NRI.DestroyFence(m_FrameFence);
 
-        for (size_t i = 0; i < m_MemoryAllocations.size(); i++)
-            NRI.FreeMemory(m_MemoryAllocations[i]);
+        for (nri::Memory* memory : m_MemoryAllocations)
+            NRI.FreeMemory(memory);
     }
 
     if (NRI.HasSwapChain())
@@ -205,8 +206,8 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     m_QueuedFrames.resize(GetQueuedFrameNum());
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocatorGraphics));
-        for (size_t i = 0; i < queuedFrame.commandBufferGraphics.size(); i++)
-            NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocatorGraphics, queuedFrame.commandBufferGraphics[i]));
+        for (nri::CommandBuffer*& commandBuffer : queuedFrame.commandBufferGraphics)
+            NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocatorGraphics, commandBuffer));
 
         if (m_HasComputeQueue) {
             NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_ComputeQueue, queuedFrame.commandAllocatorCompute));
@@ -286,7 +287,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     }
 
     // Storage texture
-    constexpr nri::Format storageTextureFormat = nri::Format::RGBA8_UNORM; // TODO: dictated by the shader and "SwapChainFormat"
+    constexpr nri::Format storageTextureFormat = nri::Format::RGBA8_UNORM; // Must match the compute shader output and swap chain format
     {
         nri::TextureDesc textureDesc = {};
         textureDesc.type = nri::TextureType::TEXTURE_2D;
@@ -295,7 +296,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         textureDesc.width = (uint16_t)GetOutputResolution().x / 2;
         textureDesc.height = (uint16_t)GetOutputResolution().y;
         textureDesc.mipNum = 1;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, textureDesc, m_Texture));
     }
 
@@ -320,13 +320,11 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         nri::DescriptorPoolDesc descriptorPoolDesc = {};
         descriptorPoolDesc.descriptorSetMaxNum = 1;
         descriptorPoolDesc.storageTextureMaxNum = 1;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 
     { // Storage descriptor
         nri::TextureViewDesc textureViewDesc = {m_Texture, nri::TextureView::STORAGE_TEXTURE, storageTextureFormat};
-
         NRI_ABORT_ON_FAILURE(NRI.CreateTextureView(textureViewDesc, m_Descriptor));
     }
 
@@ -367,7 +365,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         bufferData.buffer = m_GeometryBuffer;
         bufferData.data = geometryBufferData.data();
         bufferData.after = {nri::AccessBits::VERTEX_BUFFER};
-
         NRI_ABORT_ON_FAILURE(NRI.UploadData(*m_GraphicsQueue, &textureData, 1, &bufferData, 1));
     }
 
@@ -386,7 +383,7 @@ void Sample::LatencySleep(uint32_t frameIndex) {
 }
 
 void Sample::PrepareFrame(uint32_t) {
-    if(IsHalfTimeLimitReached() && m_HasComputeQueue)
+    if (IsHalfTimeLimitReached() && m_HasComputeQueue)
         m_IsAsyncMode = !m_IsAsyncMode;
 
     ImGui::NewFrame();
@@ -423,7 +420,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
     // Record command buffer #0 (graphics or compute)
     nri::TextureBarrierDesc textureBarriers[2] = {};
-
     textureBarriers[0].texture = swapChainTexture.texture;
     textureBarriers[0].after = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::COLOR_ATTACHMENT};
     textureBarriers[0].layerNum = 1;
@@ -436,32 +432,32 @@ void Sample::RenderFrame(uint32_t frameIndex) {
     nri::BarrierDesc barrierDesc = {};
     barrierDesc.textures = textureBarriers;
 
-    nri::CommandBuffer& commandBuffer0 = m_IsAsyncMode ? *queuedFrame.commandBufferCompute : *queuedFrame.commandBufferGraphics[0];
-    NRI.BeginCommandBuffer(commandBuffer0, m_DescriptorPool);
+    nri::CommandBuffer& computeCommandBuffer = m_IsAsyncMode ? *queuedFrame.commandBufferCompute : *queuedFrame.commandBufferGraphics[0];
+    NRI.BeginCommandBuffer(computeCommandBuffer, m_DescriptorPool);
     {
-        helper::Annotation annotation(NRI, commandBuffer0, "Compute");
+        helper::Annotation annotation(NRI, computeCommandBuffer, "Compute");
 
         const uint32_t nx = ((windowWidth / 2) + 15) / 16;
         const uint32_t ny = (windowHeight + 15) / 16;
 
-        NRI.CmdSetPipelineLayout(commandBuffer0, nri::BindPoint::COMPUTE, *m_SharedPipelineLayout);
+        NRI.CmdSetPipelineLayout(computeCommandBuffer, nri::BindPoint::COMPUTE, *m_SharedPipelineLayout);
 
         nri::SetDescriptorSetDesc descriptorSet0 = {0, m_DescriptorSet};
-        NRI.CmdSetDescriptorSet(commandBuffer0, descriptorSet0);
+        NRI.CmdSetDescriptorSet(computeCommandBuffer, descriptorSet0);
+        NRI.CmdSetPipeline(computeCommandBuffer, *m_ComputePipeline);
 
-        NRI.CmdSetPipeline(commandBuffer0, *m_ComputePipeline);
-        NRI.CmdDispatch(commandBuffer0, {nx, ny, 1});
+        NRI.CmdDispatch(computeCommandBuffer, {nx, ny, 1});
     }
-    NRI.EndCommandBuffer(commandBuffer0);
+    NRI.EndCommandBuffer(computeCommandBuffer);
 
-    // Record command buffer #1 (graphics)
-    nri::CommandBuffer& commandBuffer1 = *queuedFrame.commandBufferGraphics[1];
-    NRI.BeginCommandBuffer(commandBuffer1, m_DescriptorPool);
+    // Record graphics work independently of compute
+    nri::CommandBuffer& graphicsCommandBuffer = *queuedFrame.commandBufferGraphics[1];
+    NRI.BeginCommandBuffer(graphicsCommandBuffer, m_DescriptorPool);
     {
-        helper::Annotation annotation(NRI, commandBuffer1, "Graphics");
+        helper::Annotation annotation(NRI, graphicsCommandBuffer, "Graphics");
 
         barrierDesc.textureNum = 1;
-        NRI.CmdBarrier(commandBuffer1, barrierDesc);
+        NRI.CmdBarrier(graphicsCommandBuffer, barrierDesc);
 
         nri::AttachmentDesc colorAttachmentDesc = {};
         colorAttachmentDesc.descriptor = swapChainTexture.colorAttachment;
@@ -470,45 +466,45 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         renderingDesc.colorNum = 1;
         renderingDesc.colors = &colorAttachmentDesc;
 
-        const nri::ImguiRenderData imguiRenderData = CmdCopyImguiData(commandBuffer1, *m_Streamer);
+        const nri::ImguiRenderData imguiRenderData = CmdCopyImguiData(graphicsCommandBuffer, *m_Streamer);
 
-        NRI.CmdBeginRendering(commandBuffer1, renderingDesc);
+        NRI.CmdBeginRendering(graphicsCommandBuffer, renderingDesc);
         {
             const nri::Viewport viewport = {0.0f, 0.0f, (float)windowWidth, (float)windowHeight, 0.0f, 1.0f};
-            NRI.CmdSetViewports(commandBuffer1, &viewport, 1);
+            NRI.CmdSetViewports(graphicsCommandBuffer, &viewport, 1);
 
             const nri::Rect scissorRect = {0, 0, (nri::Dim_t)windowWidth, (nri::Dim_t)windowHeight};
-            NRI.CmdSetScissors(commandBuffer1, &scissorRect, 1);
+            NRI.CmdSetScissors(graphicsCommandBuffer, &scissorRect, 1);
 
             nri::ClearAttachmentDesc clearDesc = {};
             clearDesc.colorAttachmentIndex = 0;
             clearDesc.planes = nri::PlaneBits::COLOR;
-            NRI.CmdClearAttachments(commandBuffer1, &clearDesc, 1, nullptr, 0);
+            NRI.CmdClearAttachments(graphicsCommandBuffer, &clearDesc, 1, nullptr, 0);
 
-            NRI.CmdSetPipelineLayout(commandBuffer1, nri::BindPoint::GRAPHICS, *m_SharedPipelineLayout);
+            NRI.CmdSetPipelineLayout(graphicsCommandBuffer, nri::BindPoint::GRAPHICS, *m_SharedPipelineLayout);
 
             nri::VertexBufferDesc vertexBufferDesc = {};
             vertexBufferDesc.buffer = m_GeometryBuffer;
             vertexBufferDesc.offset = 0;
             vertexBufferDesc.stride = sizeof(Vertex);
-            NRI.CmdSetVertexBuffers(commandBuffer1, 0, &vertexBufferDesc, 1);
+            NRI.CmdSetVertexBuffers(graphicsCommandBuffer, 0, &vertexBufferDesc, 1);
+            NRI.CmdSetIndexBuffer(graphicsCommandBuffer, *m_GeometryBuffer, 0, nri::IndexType::UINT16);
 
-            NRI.CmdSetIndexBuffer(commandBuffer1, *m_GeometryBuffer, 0, nri::IndexType::UINT16);
+            NRI.CmdSetPipeline(graphicsCommandBuffer, *m_GraphicsPipeline);
 
-            NRI.CmdSetPipeline(commandBuffer1, *m_GraphicsPipeline);
-            NRI.CmdDraw(commandBuffer1, {VERTEX_NUM, 1, 0, 0});
+            NRI.CmdDraw(graphicsCommandBuffer, {VERTEX_NUM, 1, 0, 0});
 
-            CmdDrawImgui(commandBuffer1, imguiRenderData, swapChainTexture.attachmentFormat, 1.0f, true);
+            CmdDrawImgui(graphicsCommandBuffer, imguiRenderData, swapChainTexture.attachmentFormat, 1.0f, true);
         }
-        NRI.CmdEndRendering(commandBuffer1);
+        NRI.CmdEndRendering(graphicsCommandBuffer);
     }
-    NRI.EndCommandBuffer(commandBuffer1);
+    NRI.EndCommandBuffer(graphicsCommandBuffer);
 
-    // Record command buffer #2 (graphics)
-    nri::CommandBuffer& commandBuffer2 = *queuedFrame.commandBufferGraphics[2];
-    NRI.BeginCommandBuffer(commandBuffer2, nullptr);
+    // Compose the graphics and compute results
+    nri::CommandBuffer& compositionCommandBuffer = *queuedFrame.commandBufferGraphics[2];
+    NRI.BeginCommandBuffer(compositionCommandBuffer, nullptr);
     {
-        helper::Annotation annotation(NRI, commandBuffer2, "Composition");
+        helper::Annotation annotation(NRI, compositionCommandBuffer, "Composition");
 
         // Resource transitions
         textureBarriers[0].before = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::COLOR_ATTACHMENT, nri::StageBits::COLOR_ATTACHMENT};
@@ -518,7 +514,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         textureBarriers[1].after = {nri::AccessBits::COPY_SOURCE, nri::Layout::COPY_SOURCE, nri::StageBits::COPY};
 
         barrierDesc.textureNum = 2;
-        NRI.CmdBarrier(commandBuffer2, barrierDesc);
+        NRI.CmdBarrier(compositionCommandBuffer, barrierDesc);
 
         // Copy texture produced by compute to back buffer
         nri::TextureRegionDesc dstRegion = {};
@@ -528,8 +524,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         srcRegion.width = (uint16_t)windowWidth / 2;
         srcRegion.height = (uint16_t)windowHeight;
         srcRegion.depth = 1;
-
-        NRI.CmdCopyTexture(commandBuffer2, *swapChainTexture.texture, &dstRegion, *m_Texture, &srcRegion);
+        NRI.CmdCopyTexture(compositionCommandBuffer, *swapChainTexture.texture, &dstRegion, *m_Texture, &srcRegion);
 
         // Resource transitions
         textureBarriers[0].before = {nri::AccessBits::COPY_DESTINATION, nri::Layout::COPY_DESTINATION, nri::StageBits::COPY};
@@ -539,11 +534,11 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         textureBarriers[1].after = {nri::AccessBits::SHADER_RESOURCE_STORAGE, nri::Layout::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER};
 
         barrierDesc.textureNum = 2;
-        NRI.CmdBarrier(commandBuffer2, barrierDesc);
+        NRI.CmdBarrier(compositionCommandBuffer, barrierDesc);
     }
-    NRI.EndCommandBuffer(commandBuffer2);
+    NRI.EndCommandBuffer(compositionCommandBuffer);
 
-    nri::CommandBuffer* commandBufferArray[3] = {&commandBuffer0, &commandBuffer1, &commandBuffer2};
+    nri::CommandBuffer* commandBufferArray[3] = {&computeCommandBuffer, &graphicsCommandBuffer, &compositionCommandBuffer};
 
     { // Submit work
         nri::FenceSubmitDesc swapChainAcquired = {};
@@ -570,7 +565,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 computeTask.commandBufferNum = 1;
                 computeTask.signalFences = &computeFinishedFence;
                 computeTask.signalFenceNum = 1;
-
                 NRI.QueueSubmit(*m_ComputeQueue, computeTask);
             }
 
@@ -580,19 +574,17 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 graphicsTask.waitFenceNum = 1;
                 graphicsTask.commandBuffers = &commandBufferArray[1];
                 graphicsTask.commandBufferNum = 1;
-
                 NRI.QueueSubmit(*m_GraphicsQueue, graphicsTask);
             }
 
             { // Submit the "Composition" task into the "GRAPHICS" queue
                 nri::QueueSubmitDesc compositionTask = {};
-                compositionTask.waitFences = &computeFinishedFence; // wait for the "Compute" task completion before execution ("Graphics" has been just submitted into the same queue, thus "in order" execution)
+                compositionTask.waitFences = &computeFinishedFence; // Graphics is ordered on this queue; only compute needs a cross-queue wait.
                 compositionTask.waitFenceNum = 1;
                 compositionTask.commandBuffers = &commandBufferArray[2];
                 compositionTask.commandBufferNum = 1;
                 compositionTask.signalFences = &swapChainRelease;
                 compositionTask.signalFenceNum = 1;
-
                 NRI.QueueSubmit(*m_GraphicsQueue, compositionTask);
             }
         } else {
@@ -604,7 +596,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             allTasks.commandBufferNum = helper::GetCountOf(commandBufferArray);
             allTasks.signalFences = &swapChainRelease;
             allTasks.signalFenceNum = 1;
-
             NRI.QueueSubmit(*m_GraphicsQueue, allTasks);
         }
     }
@@ -622,7 +613,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::QueueSubmitDesc queueSubmitDesc = {};
         queueSubmitDesc.signalFences = &signalFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 }

@@ -18,8 +18,10 @@ Decoder::~Decoder() {
             if (slot.picture)
                 video.DestroyVideoPicture(slot.picture);
         }
+
         if (m_Output.picture)
             video.DestroyVideoPicture(m_Output.picture);
+
         if (m_Parameters)
             video.DestroyVideoSessionParameters(m_Parameters);
         if (m_Session)
@@ -28,6 +30,7 @@ Decoder::~Decoder() {
 
     if (m_DecodeBitstreamBuffer)
         nri.DestroyBuffer(m_DecodeBitstreamBuffer);
+
     for (nri::Texture* texture : m_Textures)
         nri.DestroyTexture(texture);
 }
@@ -49,7 +52,6 @@ bool Decoder::Initialize(const VideoContext& context, const VideoConfig& config,
     sessionDesc.height = m_Size.codedHeight;
     sessionDesc.maxReferenceNum = m_Config.referenceNum;
     sessionDesc.av1FilmGrain = m_Config.av1FilmGrain;
-
     if (video.GetVideoCapabilities(*m_Context.device, sessionDesc, m_Capabilities) != nri::Result::SUCCESS || m_Config.referenceNum > m_Capabilities.maxReferenceNum) {
         m_Status = std::string(GetCodecName(m_Config.codec)) + " decode with " + std::to_string(m_Config.referenceNum) + " reference(s) is unsupported";
         m_Unsupported = true;
@@ -120,7 +122,6 @@ bool Decoder::Initialize(const VideoContext& context, const VideoConfig& config,
     parametersDesc.h264Parameters = m_Config.codec == SampleCodec::H264 ? &h264Parameters : nullptr;
     parametersDesc.h265Parameters = m_Config.codec == SampleCodec::H265 ? &h265Parameters : nullptr;
     parametersDesc.av1Parameters = m_Config.codec == SampleCodec::AV1 ? &av1Parameters : nullptr;
-
     if (video.CreateVideoSessionParameters(*m_Context.device, parametersDesc, m_Parameters) != nri::Result::SUCCESS) {
         m_Status = std::string("Failed to create ") + GetCodecName(m_Config.codec) + " decode parameters";
         return false;
@@ -157,6 +158,7 @@ bool Decoder::Initialize(const VideoContext& context, const VideoConfig& config,
             isCreated = isCreated && CreatePictureSlots(nri, video, *m_Context.device, textureDesc, nri::VideoPictureUsage::DECODE_OUTPUT, false, 1, "VideoDecodeOutput", &m_Output, m_Textures, pictureWidth, pictureHeight);
         }
     }
+
     if (!isCreated) {
         m_Status = "Failed to create NV12 decode pictures";
         return false;
@@ -239,6 +241,7 @@ bool Decoder::BuildDecodeBitstream(const EncodedFrame& frame, uint64_t& decodeBi
     const nri::VideoAV1EncodeDecodeInfo* av1DecodeInfo = frame.hasAv1DecodeInfo ? &frame.av1DecodeInfo : nullptr;
     const uint64_t encodedPayloadSkip = av1DecodeInfo ? av1DecodeInfo->bitstreamOffset : 0;
     const uint64_t encodedPayloadBytes = av1DecodeInfo ? av1DecodeInfo->bitstreamSize : frame.payload.size() - encodedPayloadSkip;
+    // H.26x needs parameter sets before the payload; AV1 metadata already identifies the payload range.
     const uint64_t decodeSliceOffset = annexBHeaders.size();
     pictureOffset = (uint32_t)decodeSliceOffset;
     const uint64_t decodeBitstreamSize = AlignUp(decodeSliceOffset + encodedPayloadBytes + annexBEndOfStream.size(), m_Size.decodeBitstreamSizeAlignment);
@@ -391,6 +394,7 @@ bool Decoder::Decode(const DecodeRequest& request, DecodedFrame& decodedFrame) {
         addPicture(&setup, nri::VideoPictureRole::DECODE_OUTPUT_AND_SETUP);
     for (uint32_t i = 0; i < plan.referenceNum; i++)
         addPicture(&m_Dpb[plan.references[i].slot], nri::VideoPictureRole::DECODE_REFERENCE);
+
     if (!statesOk) {
         m_Status = "Failed to query video decode picture states";
         return false;
@@ -474,6 +478,7 @@ bool Decoder::Decode(const DecodeRequest& request, DecodedFrame& decodedFrame) {
             textureBarrier.before = textureBarrier.after;
             textureBarrier.after = {nri::AccessBits::NONE, nri::Layout::GENERAL, nri::StageBits::NONE};
             nri.CmdBarrier(commandBuffer, barrierDesc);
+
             output.state = textureBarrier.after;
             output.consumerState = textureBarrier.after;
         })) {

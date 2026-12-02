@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Record many box draws across worker threads and compare single-queue submission strategies.
+
 #if _WIN32
 #    include <windows.h>
 #endif
@@ -10,8 +12,7 @@
 #include <atomic>
 #include <thread>
 
-// Found in sse2neon
-// _mm_pause is already defined in sse2neon.h for ARM platforms
+// sse2neon.h already provides _mm_pause on ARM.
 #if !(defined(__arm__) || defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM))
 #    include <xmmintrin.h>
 #endif
@@ -53,8 +54,7 @@ struct ThreadContext {
 
 class Sample : public SampleBase {
 public:
-    inline Sample() {
-    }
+    Sample() = default;
 
     ~Sample();
 
@@ -152,14 +152,14 @@ Sample::~Sample() {
         for (size_t i = 0; i < m_Textures.size(); i++)
             NRI.DestroyDescriptor(m_TextureViews[i]);
 
-        for (size_t i = 0; i < m_Textures.size(); i++)
-            NRI.DestroyTexture(m_Textures[i]);
+        for (nri::Texture* texture : m_Textures)
+            NRI.DestroyTexture(texture);
 
-        for (size_t i = 0; i < m_FakeConstantBufferViews.size(); i++)
-            NRI.DestroyDescriptor(m_FakeConstantBufferViews[i]);
+        for (nri::Descriptor* descriptor : m_FakeConstantBufferViews)
+            NRI.DestroyDescriptor(descriptor);
 
-        for (size_t i = 0; i < m_Pipelines.size(); i++)
-            NRI.DestroyPipeline(m_Pipelines[i]);
+        for (nri::Pipeline* pipeline : m_Pipelines)
+            NRI.DestroyPipeline(pipeline);
 
         NRI.DestroyDescriptor(m_Sampler);
         NRI.DestroyDescriptor(m_DepthTextureView);
@@ -175,8 +175,8 @@ Sample::~Sample() {
         NRI.DestroyDescriptorPool(m_DescriptorPool);
         NRI.DestroyFence(m_FrameFence);
 
-        for (size_t i = 0; i < m_MemoryAllocations.size(); i++)
-            NRI.FreeMemory(m_MemoryAllocations[i]);
+        for (nri::Memory* memory : m_MemoryAllocations)
+            NRI.FreeMemory(memory);
     }
 
     if (NRI.HasSwapChain())
@@ -235,7 +235,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     streamerDesc.queuedFrameNum = GetQueuedFrameNum();
     streamerDesc.hostDataCapacity = IMGUI_HOST_DATA_CAPACITY;
     NRI_ABORT_ON_FAILURE(NRI.CreateStreamer(*m_Device, streamerDesc, m_Streamer));
-
     NRI_ABORT_ON_FAILURE(NRI.GetQueue(*m_Device, nri::QueueType::GRAPHICS, 0, m_GraphicsQueue));
     NRI_ABORT_ON_FAILURE(NRI.CreateFence(*m_Device, {}, m_FrameFence));
 
@@ -275,7 +274,7 @@ void Sample::LatencySleep(uint32_t frameIndex) {
 void Sample::PrepareFrame(uint32_t) {
     bool multiThreadingPrev = m_MultiThreading;
 
-    if(IsHalfTimeLimitReached())
+    if (IsHalfTimeLimitReached())
         m_MultiThreading = !m_MultiThreading;
 
     ImGui::NewFrame();
@@ -344,7 +343,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             nri::BarrierDesc barrierDesc = {};
             barrierDesc.textures = &swapChainTextureTransition;
             barrierDesc.textureNum = 1;
-
             NRI.CmdBarrier(commandBufferPre, barrierDesc);
 
             nri::AttachmentDesc colorAttachmentDesc = {};
@@ -354,14 +352,12 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             renderingDesc.colorNum = 1;
             renderingDesc.colors = &colorAttachmentDesc;
             renderingDesc.depth.descriptor = m_DepthTextureView;
-
             NRI.CmdBeginRendering(commandBufferPre, renderingDesc);
             {
                 nri::ClearAttachmentDesc clearDescs[2] = {};
                 clearDescs[0].planes = nri::PlaneBits::COLOR;
                 clearDescs[1].planes = nri::PlaneBits::DEPTH;
                 clearDescs[1].value.depthStencil.depth = 1.0f;
-
                 NRI.CmdClearAttachments(commandBufferPre, clearDescs, helper::GetCountOf(clearDescs), nullptr, 0);
             }
             NRI.CmdEndRendering(commandBufferPre);
@@ -379,7 +375,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             queueSubmitDesc.waitFenceNum = 1;
             queueSubmitDesc.commandBuffers = &queuedFrame.commandBufferPre;
             queueSubmitDesc.commandBufferNum = 1;
-
             NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
         }
     }
@@ -407,7 +402,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             renderingDesc.colorNum = 1;
             renderingDesc.colors = &colorAttachmentDesc;
             renderingDesc.depth.descriptor = m_DepthTextureView;
-
             NRI.CmdBeginRendering(commandBuffer, renderingDesc);
             {
                 uint32_t boxNum = m_MultiThreading ? m_BoxesPerThread : (uint32_t)m_Boxes.size();
@@ -423,7 +417,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             nri::QueueSubmitDesc queueSubmitDesc = {};
             queueSubmitDesc.commandBuffers = &queuedFrame.commandBuffer;
             queueSubmitDesc.commandBufferNum = 1;
-
             NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
         }
     }
@@ -465,7 +458,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             nri::BarrierDesc barrierDesc = {};
             barrierDesc.textures = &swapChainTextureTransition;
             barrierDesc.textureNum = 1;
-
             NRI.CmdBarrier(commandBufferPost, barrierDesc);
         }
         NRI.EndCommandBuffer(commandBufferPost);
@@ -480,7 +472,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             queueSubmitDesc.commandBufferNum = 1;
             queueSubmitDesc.signalFences = &renderingFinishedFence;
             queueSubmitDesc.signalFenceNum = 1;
-
             NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
         }
     }
@@ -509,7 +500,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         queueSubmitDesc.commandBufferNum = threadNum + 2;
         queueSubmitDesc.signalFences = &renderingFinishedFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 
@@ -528,7 +518,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::QueueSubmitDesc queueSubmitDesc = {};
         queueSubmitDesc.signalFences = &signalFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 }
@@ -595,7 +584,6 @@ void Sample::ThreadEntryPoint(uint32_t threadIndex) {
             renderingDesc.colorNum = 1;
             renderingDesc.colors = &colorAttachmentDesc;
             renderingDesc.depth.descriptor = m_DepthTextureView;
-
             NRI.CmdBeginRendering(commandBuffer, renderingDesc);
             {
                 uint32_t baseBoxIndex = threadIndex * m_BoxesPerThread;
@@ -612,7 +600,6 @@ void Sample::ThreadEntryPoint(uint32_t threadIndex) {
             nri::QueueSubmitDesc queueSubmitDesc = {};
             queueSubmitDesc.commandBuffers = &threadContext.queuedFrames[queuedFrameIndex].commandBuffer;
             queueSubmitDesc.commandBufferNum = 1;
-
             NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
         }
 
@@ -631,7 +618,6 @@ nri::Format Sample::CreateSwapChain() {
     swapChainDesc.height = (uint16_t)GetOutputResolution().y;
     swapChainDesc.textureNum = GetOptimalSwapChainTextureNum();
     swapChainDesc.queuedFrameNum = GetQueuedFrameNum();
-
     NRI_ABORT_ON_FAILURE(NRI.CreateSwapChain(*m_Device, swapChainDesc, m_SwapChain));
 
     uint32_t swapChainTextureNum = 0;
@@ -696,7 +682,6 @@ void Sample::CreatePipeline(nri::Format swapChainFormat) {
     samplerDesc.filters = {nri::Filter::LINEAR, nri::Filter::LINEAR, nri::Filter::LINEAR};
     samplerDesc.anisotropy = 4;
     samplerDesc.mipMax = 16.0f;
-
     NRI_ABORT_ON_FAILURE(NRI.CreateSampler(*m_Device, samplerDesc, m_Sampler));
 
     nri::RootDescriptorDesc dynamicConstantBuffer = {0, nri::DescriptorType::CONSTANT_BUFFER, nri::StageBits::VERTEX_SHADER};
@@ -713,7 +698,6 @@ void Sample::CreatePipeline(nri::Format swapChainFormat) {
     pipelineLayoutDesc.descriptorSets = descriptorSetDescs;
     pipelineLayoutDesc.descriptorSetNum = helper::GetCountOf(descriptorSetDescs);
     pipelineLayoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
-
     NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
 
     constexpr uint32_t pipelineNum = 8;
@@ -769,7 +753,6 @@ void Sample::CreatePipeline(nri::Format swapChainFormat) {
     nri::OutputMergerDesc outputMergerDesc = {};
     outputMergerDesc.colors = &colorAttachmentDesc;
     outputMergerDesc.colorNum = 1;
-
     outputMergerDesc.depthStencilFormat = m_DepthFormat;
     outputMergerDesc.depth.compareOp = nri::CompareOp::LESS;
     outputMergerDesc.depth.write = true;
@@ -787,7 +770,6 @@ void Sample::CreatePipeline(nri::Format swapChainFormat) {
         nri::ShaderDesc shaderStages[] = {shaders[0], shaders[1 + i]};
         graphicsPipelineDesc.shaders = shaderStages;
         graphicsPipelineDesc.shaderNum = helper::GetCountOf(shaderStages);
-
         NRI_ABORT_ON_FAILURE(NRI.CreateGraphicsPipeline(*m_Device, graphicsPipelineDesc, m_Pipelines[i]));
     }
 }
@@ -800,7 +782,6 @@ void Sample::CreateDepthTexture() {
     textureDesc.width = (uint16_t)GetOutputResolution().x;
     textureDesc.height = (uint16_t)GetOutputResolution().y;
     textureDesc.mipNum = 1;
-
     NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, textureDesc, m_DepthTexture));
 
     nri::ResourceGroupDesc resourceGroupDesc = {};
@@ -824,7 +805,7 @@ void Sample::CreateDepthTexture() {
 void Sample::CreateVertexBuffer() {
     const float boxHalfSize = 0.5f;
 
-    std::vector<Vertex> vertices{
+    const Vertex vertices[] = {
         {{-boxHalfSize, -boxHalfSize, -boxHalfSize}, {0.0f, 0.0f}},
         {{-boxHalfSize, -boxHalfSize, boxHalfSize}, {4.0f, 0.0f}},
         {{-boxHalfSize, boxHalfSize, -boxHalfSize}, {0.0f, 4.0f}},
@@ -851,7 +832,7 @@ void Sample::CreateVertexBuffer() {
         {{boxHalfSize, boxHalfSize, boxHalfSize}, {4.0f, 4.0f}},
     };
 
-    std::vector<uint16_t> indices{
+    const uint16_t indices[] = {
         0, 1, 2, 1, 2, 3,
         4, 5, 6, 5, 6, 7,
         8, 9, 10, 9, 10, 11,
@@ -859,14 +840,14 @@ void Sample::CreateVertexBuffer() {
         16, 17, 18, 17, 18, 19,
         20, 21, 22, 21, 22, 23};
 
-    m_IndexNum = (uint32_t)indices.size();
+    m_IndexNum = helper::GetCountOf(indices);
 
     nri::BufferDesc bufferDesc = {};
-    bufferDesc.size = helper::GetByteSizeOf(vertices);
+    bufferDesc.size = sizeof(vertices);
     bufferDesc.usage = nri::BufferUsageBits::VERTEX;
     NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, m_VertexBuffer));
 
-    bufferDesc.size = helper::GetByteSizeOf(indices);
+    bufferDesc.size = sizeof(indices);
     bufferDesc.usage = nri::BufferUsageBits::INDEX;
     NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, m_IndexBuffer));
 
@@ -883,12 +864,12 @@ void Sample::CreateVertexBuffer() {
 
     nri::BufferUploadDesc vertexBufferUpdate = {};
     vertexBufferUpdate.buffer = m_VertexBuffer;
-    vertexBufferUpdate.data = vertices.data();
+    vertexBufferUpdate.data = vertices;
     vertexBufferUpdate.after = {nri::AccessBits::VERTEX_BUFFER};
 
     nri::BufferUploadDesc indexBufferUpdate = {};
     indexBufferUpdate.buffer = m_IndexBuffer;
-    indexBufferUpdate.data = indices.data();
+    indexBufferUpdate.data = indices;
     indexBufferUpdate.after = {nri::AccessBits::INDEX_BUFFER};
 
     const nri::BufferUploadDesc bufferUpdates[] = {vertexBufferUpdate, indexBufferUpdate};
@@ -996,7 +977,6 @@ void Sample::CreateDescriptorPool() {
     descriptorPoolDesc.textureMaxNum = 3 * boxNum;
     descriptorPoolDesc.descriptorSetMaxNum = boxNum + 1;
     descriptorPoolDesc.samplerMaxNum = 1;
-
     NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
 }
 
@@ -1024,7 +1004,6 @@ void Sample::CreateTextures() {
         textureDesc.width = texture.GetWidth();
         textureDesc.height = texture.GetHeight();
         textureDesc.mipNum = texture.GetMipNum();
-
         NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, textureDesc, m_Textures[i]));
     }
 

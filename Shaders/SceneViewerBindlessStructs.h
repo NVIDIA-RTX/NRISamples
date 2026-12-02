@@ -1,9 +1,11 @@
+// Included by BindlessSceneViewer.cpp and its shaders; keep buffer layouts shared here.
 
 struct CullingConstants
 {
     float4 Frustum;
     uint32_t DrawCount;
     uint32_t EnableCulling;
+
     uint32_t ScreenWidth;
     uint32_t ScreenHeight;
 };
@@ -12,6 +14,7 @@ struct MaterialData
 {
     float4 baseColorAndMetallic;
     float4 emissiveColorAndRoughness;
+
     uint32_t baseColorTexIndex;
     uint32_t roughnessMetalnessTexIndex;
     uint32_t normalTexIndex;
@@ -22,6 +25,7 @@ struct MeshData
 {
     uint32_t vtxOffset;
     uint32_t vtxCount;
+
     uint32_t idxOffset;
     uint32_t idxCount;
 };

@@ -1,5 +1,7 @@
 // © 2026 NVIDIA Corporation
 
+// Stream chunked buffer data and pitched 3D texture data, then verify both through readback.
+
 #include "TestShared.h"
 
 #include "Extensions/NRIStreamer.h"
@@ -18,13 +20,13 @@ struct StreamerGuard {
     nri::Streamer* streamer = nullptr;
 };
 
-uint32_t Align(uint32_t value, uint32_t alignment) {
+static inline uint32_t Align(uint32_t value, uint32_t alignment) {
     alignment = std::max(alignment, 1u);
 
     return (value + alignment - 1) / alignment * alignment;
 }
 
-bool Run(test::Context& context, const test::Settings& settings) {
+static inline bool Run(test::Context& context, const test::Settings& settings) {
     if (!context.Initialize(settings) || context.skipped)
         return context.skipped;
 
@@ -58,6 +60,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
         {expected.data(), 173},
         {expected.data() + 173, bufferSize - 173},
     };
+
     const nri::StreamerCopyBatch copyBatch = streamerGuard.interface.BeginStreamerCopyBatch(*streamerGuard.streamer);
 
     nri::StreamBufferDataDesc streamBufferDesc = {};
@@ -74,6 +77,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
         return false;
     }
 
+    // Without a destination, the returned upload-buffer range is consumed directly by the caller.
     streamBufferDesc.dstBuffer = nullptr;
     const nri::BufferOffset directBuffer = streamerGuard.interface.StreamBufferData(*streamerGuard.streamer, streamBufferDesc);
     if (!directBuffer.buffer || (directBuffer.offset % 256)) {
@@ -109,6 +113,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
     for (uint32_t i = 0; i < pitchCaseNum; i++) {
         const uint32_t sourceRowPitch = textureWidth * 4 + ((i & 1) ? 4 : 0);
         const uint32_t sourceSlicePitch = sourceRowPitch * (textureHeight + ((i & 2) ? 1 : 0));
+
         for (uint32_t z = 0; z < textureDepth; z++) {
             for (uint32_t y = 0; y < textureHeight; y++) {
                 const uint32_t expectedOffset = ((i * textureDepth + z) * textureHeight + y) * textureWidth * 4;
@@ -127,6 +132,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
             return false;
         }
     }
+
     streamTextureDesc.dstRegion.z = 0;
     streamTextureDesc.dstRegion.depth = textureDesc.depth;
 
@@ -158,6 +164,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
     bufferBarrier.buffer = destinationBuffer;
     bufferBarrier.before = {nri::AccessBits::COPY_DESTINATION, nri::StageBits::COPY};
     bufferBarrier.after = {nri::AccessBits::COPY_SOURCE, nri::StageBits::COPY};
+
     textureBarrier.before = textureBarrier.after;
     textureBarrier.after = {nri::AccessBits::COPY_SOURCE, nri::Layout::COPY_SOURCE, nri::StageBits::COPY};
     barrierDesc.buffers = &bufferBarrier;
@@ -165,6 +172,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
     context.core.CmdBarrier(*commandBuffer, barrierDesc);
 
     context.core.CmdCopyBuffer(*commandBuffer, *readbackBuffer, 0, *destinationBuffer, 0, bufferSize);
+
     const nri::TextureDataLayoutDesc textureDataLayout = {0, rowPitch, slicePitch};
     context.core.CmdReadbackTextureToBuffer(*commandBuffer, *textureReadback, textureDataLayout, *destinationTexture, streamTextureDesc.dstRegion);
     TEST_CHECK(context.SubmitAndWait(*queue, *commandBuffer));
@@ -174,10 +182,12 @@ bool Run(test::Context& context, const test::Settings& settings) {
 
     const uint8_t* readback = (const uint8_t*)context.core.MapBuffer(*textureReadback, 0, textureReadbackDesc.size);
     passed &= readback != nullptr;
+
     for (uint32_t z = 0; readback && z < textureDesc.depth; z++) {
         for (uint32_t y = 0; y < textureHeight; y++)
             passed &= memcmp(readback + z * slicePitch + y * rowPitch, textureData.data() + (z * textureHeight + y) * textureWidth * 4, textureWidth * 4) == 0;
     }
+
     context.core.UnmapBuffer(*textureReadback);
 
     return test::Report("streamed buffer and texture data", passed);
@@ -188,4 +198,3 @@ bool Run(test::Context& context, const test::Settings& settings) {
 int main(int argc, char** argv) {
     return test::RunSample(argc, argv, Run);
 }
-

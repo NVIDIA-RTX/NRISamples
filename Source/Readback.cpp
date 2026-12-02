@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Copy the pixel under the cursor into a host-visible buffer and display its color beside the cursor.
+
 #include "NRIFramework.h"
 
 #include <array>
@@ -11,8 +13,7 @@ struct QueuedFrame {
 
 class Sample : public SampleBase {
 public:
-    Sample() {
-    }
+    Sample() = default;
 
     ~Sample();
 
@@ -55,8 +56,8 @@ Sample::~Sample() {
         NRI.DestroyBuffer(m_ReadbackBuffer);
         NRI.DestroyFence(m_FrameFence);
 
-        for (size_t i = 0; i < m_MemoryAllocations.size(); i++)
-            NRI.FreeMemory(m_MemoryAllocations[i]);
+        for (nri::Memory* memory : m_MemoryAllocations)
+            NRI.FreeMemory(memory);
     }
 
     if (NRI.HasSwapChain())
@@ -205,13 +206,13 @@ void Sample::PrepareFrame(uint32_t) {
         ImVec2 p = ImGui::GetIO().MousePos;
         p.x += 24;
 
-        float sz = ImGui::GetTextLineHeight();
+        float swatchSize = ImGui::GetTextLineHeight();
         ImGui::SetNextWindowPos(p, ImGuiCond_Always);
         ImGui::Begin("ColorWindow", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize);
         {
             p = ImGui::GetCursorScreenPos();
-            ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + sz, p.y + sz), color);
-            ImGui::Dummy(ImVec2(sz, sz));
+            ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + swatchSize, p.y + swatchSize), color);
+            ImGui::Dummy(ImVec2(swatchSize, swatchSize));
             ImGui::SameLine();
             ImGui::Text("Color");
         }
@@ -259,7 +260,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::RenderingDesc renderingDesc = {};
         renderingDesc.colorNum = 1;
         renderingDesc.colors = &colorAttachmentDesc;
-
         NRI.CmdBeginRendering(commandBuffer, renderingDesc);
         {
             helper::Annotation annotation(NRI, commandBuffer, "Clear");
@@ -316,7 +316,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         textureBarriers.before = textureBarriers.after;
         textureBarriers.after = {nri::AccessBits::NONE, nri::Layout::PRESENT, nri::StageBits::NONE};
-
         NRI.CmdBarrier(commandBuffer, barrierDesc);
     }
     NRI.EndCommandBuffer(commandBuffer);
@@ -336,7 +335,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         queueSubmitDesc.commandBufferNum = 1;
         queueSubmitDesc.signalFences = &renderingFinishedFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 
@@ -353,7 +351,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::QueueSubmitDesc queueSubmitDesc = {};
         queueSubmitDesc.signalFences = &signalFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 }

@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Standalone C example: copy, zero and read back buffers, including overlapping self-copies.
+
 #include <inttypes.h>
 #include <memory.h>
 #include <stdio.h>
@@ -35,6 +37,7 @@ int main(int argc, char** argv) {
     bool debugAPI = false;
     bool debugNRI = false;
     uint32_t adapterIndex = 0;
+
     for (int i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "--api=D3D11"))
             graphicsAPI = NriGraphicsAPI_D3D11;
@@ -158,7 +161,6 @@ int main(int argc, char** argv) {
     {
         NRI_ABORT_ON_FAILURE(iCore.CreateCommandAllocator(queue, &commandAllocator));
         NRI_ABORT_ON_FAILURE(iCore.CreateCommandBuffer(commandAllocator, &commandBuffer));
-
         iCore.BeginCommandBuffer(commandBuffer, NULL);
         {
             // Clear "bufferOne" using "bufferZero"

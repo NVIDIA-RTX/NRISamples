@@ -1,5 +1,7 @@
 // © 2026 NVIDIA Corporation
 
+// Verify buffer and texture copies against CPU patterns, including padded rows and host copies.
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -66,7 +68,7 @@ static inline bool IsInsideRects(uint32_t x, uint32_t y, const nri::Rect* rects,
         nri::Result result = (expression); \
         if (result != nri::Result::SUCCESS) { \
             printf("FAIL  %s returned %d\n", #expression, int(result)); \
-            \
+\
             return false; \
         } \
     } while (0)
@@ -138,10 +140,12 @@ bool CopyTests::Initialize(const Settings& settings) {
 
     std::vector<nri::AdapterDesc> adapters(adapterNum);
     RETURN_ON_FAILURE(nri::nriEnumerateAdapters(adapters.data(), adapterNum, settings.graphicsAPI));
+
     const uint32_t adapterIndex = std::min(settings.adapterIndex, adapterNum - 1);
     const nri::AdapterDesc& adapter = adapters[adapterIndex];
     if (!(adapter.supportedGraphicsAPIs & settings.graphicsAPI))
         exit(NRIF_SKIP);
+
     if (!adapter.queueNum[size_t(m_QueueType)]) {
         printf("SKIP  Requested queue type is unsupported\n");
         exit(NRIF_SKIP);
@@ -160,10 +164,8 @@ bool CopyTests::Initialize(const Settings& settings) {
     deviceCreationDesc.queueFamilies = &queueFamily;
     deviceCreationDesc.queueFamilyNum = 1;
     RETURN_ON_FAILURE(nri::nriCreateDevice(deviceCreationDesc, m_Device));
-
     RETURN_ON_FAILURE(nri::nriGetInterface(*m_Device, NRI_INTERFACE(nri::CoreInterface), &m_Core));
     m_DeviceDesc = &m_Core.GetDeviceDesc(*m_Device);
-
     RETURN_ON_FAILURE(m_Core.GetQueue(*m_Device, m_QueueType, 0, m_Queue));
     RETURN_ON_FAILURE(m_Core.CreateCommandAllocator(*m_Queue, m_CommandAllocator));
     RETURN_ON_FAILURE(m_Core.CreateCommandBuffer(*m_CommandAllocator, m_CommandBuffer));
@@ -192,7 +194,6 @@ bool CopyTests::CreateBuffer(uint64_t size, nri::MemoryLocation memoryLocation, 
     nri::BufferDesc bufferDesc = {};
     bufferDesc.size = size;
     bufferDesc.usage = nri::BufferUsageBits::NONE;
-
     RETURN_ON_FAILURE(m_Core.CreateCommittedBuffer(*m_Device, memoryLocation, 0.0f, bufferDesc, buffer));
     m_Buffers.push_back(buffer);
 
@@ -219,7 +220,6 @@ bool CopyTests::SubmitAndWait() {
     nri::QueueSubmitDesc queueSubmitDesc = {};
     queueSubmitDesc.commandBuffers = &commandBuffer;
     queueSubmitDesc.commandBufferNum = 1;
-
     RETURN_ON_FAILURE(m_Core.QueueSubmit(*m_Queue, queueSubmitDesc));
     RETURN_ON_FAILURE(m_Core.QueueWaitIdle(m_Queue));
     m_Core.ResetCommandAllocator(*m_CommandAllocator);
@@ -263,6 +263,7 @@ bool CopyTests::VerifyBufferReadback(nri::Buffer& buffer, uint32_t size, uint32_
 
 bool CopyTests::TestBuffers() {
     constexpr uint32_t bufferSize = 4096;
+
     const struct {
         const char* name;
         bool zeroBuffer;
@@ -288,6 +289,7 @@ bool CopyTests::TestBuffers() {
         printf("FAIL  MapBuffer(upload) returned NULL\n");
         return false;
     }
+
     for (uint32_t i = 0; i < bufferSize; i++)
         uploadData[i] = GetBufferValue(i);
     m_Core.UnmapBuffer(*uploadBuffer);
@@ -312,12 +314,14 @@ bool CopyTests::TestBuffers() {
 
         TransitionBuffer(*deviceBuffer, copyDestination, copySource);
         m_Core.CmdCopyBuffer(*m_CommandBuffer, *readbackBuffer, 0, *deviceBuffer, 0, nri::WHOLE_SIZE);
+
         if (!SubmitAndWait())
             return false;
 
         passed &= Report(test.name, VerifyBufferReadback(*readbackBuffer, bufferSize, test.offset, zeroSize));
         currentState = copySource;
     }
+
     return passed;
 }
 
@@ -329,6 +333,7 @@ bool CopyTests::TestAttachmentClears(nri::Format format) {
         testName = "CmdClearAttachments (depth array)";
     else if (isInteger)
         testName = "CmdClearAttachments (integer MRT array)";
+
     const nri::FormatSupportBits requiredSupport = isDepth ? nri::FormatSupportBits::DEPTH_STENCIL_ATTACHMENT : nri::FormatSupportBits::COLOR_ATTACHMENT;
     if (!(m_Core.GetFormatSupport(*m_Device, format) & requiredSupport)) {
         printf("SKIP  %s: attachment format is unsupported\n", testName);
@@ -343,11 +348,13 @@ bool CopyTests::TestAttachmentClears(nri::Format format) {
         printf("SKIP  %s: attachment layers or color attachments are unsupported\n", testName);
         return true;
     }
+
     const bool hasRectClears = isDepth ? m_DeviceDesc->features.rectDepthStencilClears : m_DeviceDesc->features.rectColorClears;
     if (!hasRectClears) {
         printf("SKIP  %s: rectangle clears are unsupported\n", testName);
         return true;
     }
+
     const nri::PlaneBits planes = isDepth ? nri::PlaneBits::DEPTH : nri::PlaneBits::COLOR;
     const nri::AccessLayoutStage attachmentState = isDepth
         ? nri::AccessLayoutStage{nri::AccessBits::DEPTH_STENCIL_ATTACHMENT_WRITE, nri::Layout::DEPTH_STENCIL_ATTACHMENT, nri::StageBits::DEPTH_STENCIL_ATTACHMENT}
@@ -365,9 +372,11 @@ bool CopyTests::TestAttachmentClears(nri::Format format) {
     if (isInteger) {
         if (!CreateBuffer(dataLayout.slicePitch, nri::MemoryLocation::HOST_UPLOAD, uploadBuffer))
             return false;
+
         void* data = m_Core.MapBuffer(*uploadBuffer, 0, dataLayout.slicePitch);
         if (!data)
             return false;
+
         memset(data, 1, dataLayout.slicePitch);
         m_Core.UnmapBuffer(*uploadBuffer);
     }
@@ -398,6 +407,7 @@ bool CopyTests::TestAttachmentClears(nri::Format format) {
             nri::AttachmentDesc& attachment = attachments[layer][i];
             RETURN_ON_FAILURE(m_Core.CreateTextureView(viewDesc, attachment.descriptor));
             m_Descriptors.push_back(attachment.descriptor);
+
             attachment.loadOp = isInteger ? nri::LoadOp::LOAD : nri::LoadOp::CLEAR;
             attachment.storeOp = nri::StoreOp::STORE;
             if (isDepth)
@@ -416,6 +426,7 @@ bool CopyTests::TestAttachmentClears(nri::Format format) {
 
     if (!BeginCommandBuffer())
         return false;
+
     nri::BarrierDesc barrierDesc = {};
     barrierDesc.textures = textureBarriers;
     barrierDesc.textureNum = attachmentNum;
@@ -431,6 +442,7 @@ bool CopyTests::TestAttachmentClears(nri::Format format) {
                 region.layerOffset = layer;
                 m_Core.CmdUploadBufferToTexture(*m_CommandBuffer, *textures[i], region, *uploadBuffer, dataLayout);
             }
+
             textureBarriers[i].before = uploadState;
             textureBarriers[i].after = attachmentState;
         }
@@ -460,6 +472,7 @@ bool CopyTests::TestAttachmentClears(nri::Format format) {
             else
                 clears[i].value.color.f = {1.0f, 1.0f, 1.0f, 1.0f};
         }
+
         if (!isInteger) {
             // Clear slot 0 again, then overwrite its rectangles; slot 1 keeps its load clear outside them.
             nri::ClearAttachmentDesc repeatClear = {};
@@ -479,6 +492,7 @@ bool CopyTests::TestAttachmentClears(nri::Format format) {
         textureBarriers[i].after = {nri::AccessBits::COPY_SOURCE, nri::Layout::COPY_SOURCE, nri::StageBits::COPY};
     }
     m_Core.CmdBarrier(*m_CommandBuffer, barrierDesc);
+
     for (uint32_t i = 0; i < attachmentNum; i++) {
         for (uint16_t layer = 0; layer < layerNum; layer++) {
             nri::TextureRegionDesc region = {};
@@ -491,12 +505,14 @@ bool CopyTests::TestAttachmentClears(nri::Format format) {
             m_Core.CmdReadbackTextureToBuffer(*m_CommandBuffer, *readbacks[i], dataLayout, *textures[i], region);
         }
     }
+
     if (!SubmitAndWait())
         return false;
 
     bool passed = true;
     for (uint32_t i = 0; i < attachmentNum; i++)
         passed &= VerifyAttachmentReadback(*readbacks[i], textureDesc, i, dataLayout, rects, rectNum);
+
     return Report(testName, passed);
 }
 
@@ -609,7 +625,6 @@ bool CopyTests::TestTextures() {
     textureDesc.mipNum = 1;
     textureDesc.layerNum = 1;
     textureDesc.sampleNum = 1;
-
     nri::Texture* uploadTexture = nullptr;
     nri::Texture* copyTexture = nullptr;
     if (!CreateTexture(textureDesc, uploadTexture) || !CreateTexture(textureDesc, copyTexture))
@@ -653,6 +668,7 @@ bool CopyTests::TestTextures() {
     m_Core.CmdBarrier(*m_CommandBuffer, barrierDesc);
 
     m_Core.CmdReadbackTextureToBuffer(*m_CommandBuffer, *uploadReadbackBuffer, dataLayout, *uploadTexture, wholeTexture);
+
     m_Core.CmdCopyTexture(*m_CommandBuffer, *copyTexture, nullptr, *uploadTexture, nullptr);
 
     nri::TextureBarrierDesc copyBarrier = uploadBarrier;
@@ -681,7 +697,6 @@ bool CopyTests::TestTextureBarrierAccess() {
     textureDesc.width = 16;
     textureDesc.height = 16;
     textureDesc.usage = nri::TextureUsageBits::SHADER_RESOURCE;
-
     nri::Texture* texture = nullptr;
     if (!CreateTexture(textureDesc, texture))
         return false;
@@ -778,7 +793,6 @@ bool CopyTests::TestHostCopyFormat(nri::Format format, uint32_t blockWidth, uint
     textureDesc.mipNum = mipNum;
     textureDesc.layerNum = 1;
     textureDesc.sampleNum = 1;
-
     nri::Texture* uploadTexture = nullptr;
     nri::Texture* readbackTexture = nullptr;
     nri::Texture* copyTexture = nullptr;
@@ -869,6 +883,7 @@ bool CopyTests::TestHostCopyFormat(nri::Format format, uint32_t blockWidth, uint
         regions[mip].planes = nri::PlaneBits::COLOR;
     }
 
+    // Host upload -> GPU copy -> buffer readback: verify each mip against the CPU pattern.
     if (!TransitionHostTexture(*uploadTexture, mipNum, undefined, hostWrite))
         return false;
 
@@ -883,6 +898,7 @@ bool CopyTests::TestHostCopyFormat(nri::Format format, uint32_t blockWidth, uint
 
     RETURN_ON_FAILURE(m_Core.UploadHostMemoryToTexture(*m_Queue, uploadDescs.data(), (uint32_t)uploadDescs.size()));
 
+    // Host uploads must consume their input synchronously; poison it before any GPU work.
     for (MipData& data : mipData)
         memset(data.hostUpload.data(), 0xFE, data.hostUpload.size());
 
@@ -955,6 +971,7 @@ bool CopyTests::TestHostCopyFormat(nri::Format format, uint32_t blockWidth, uint
     if (!verifyGpuReadbacks(uploadPassed))
         return false;
 
+    // Whole-resource copy: overwrite poisoned destination data, then verify all mips through buffer readback.
     if (!TransitionHostTexture(*copyTexture, mipNum, undefined, hostWrite))
         return false;
 
@@ -1009,6 +1026,7 @@ bool CopyTests::TestHostCopyFormat(nri::Format format, uint32_t blockWidth, uint
     if (!verifyGpuReadbacks(wholeCopyPassed))
         return false;
 
+    // GPU upload -> host readback: verify pixels and that row/slice padding remains untouched.
     if (!TransitionHostTexture(*readbackTexture, mipNum, undefined, copyDestination) || !BeginCommandBuffer())
         return false;
 
@@ -1079,7 +1097,6 @@ bool CopyTests::TestHostCopies() {
         {nri::Format::ETC2_RGB8_A8_UNORM, 4, 4, 16, "ETC2"},
         {nri::Format::ASTC_5X4_UNORM, 5, 4, 16, "ASTC 5x4"},
     };
-
     for (const auto& format : compressedFormats) {
         if (!(m_Core.GetFormatSupport(*m_Device, format.format) & nri::FormatSupportBits::HOST_COPY)) {
             printf("SKIP  %s host copies are unsupported\n", format.name);

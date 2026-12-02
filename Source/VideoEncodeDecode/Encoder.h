@@ -12,6 +12,7 @@ struct EncodeRequest {
     const Nv12BufferLayout* nv12Layout = nullptr;
     uint32_t nv12Width = 0;
     uint32_t nv12Height = 0;
+
     VideoQuality quality = {};
     FramePlan plan = {};
 };
@@ -25,6 +26,8 @@ public:
     Encoder& operator=(const Encoder&) = delete;
 
     bool Initialize(const VideoContext& context, const VideoConfig& config, const VideoSize& size, const CodecParameters& codecParameters);
+
+    // On success, the encoded payload and feedback are ready for CPU use.
     bool Encode(const EncodeRequest& request, EncodedFrame& encodedFrame);
 
     bool IsReady() const {
@@ -59,21 +62,22 @@ private:
 
     nri::VideoSession* m_Session = nullptr;
     nri::VideoSessionParameters* m_Parameters = nullptr;
+
     std::vector<nri::Texture*> m_Textures;
     PictureSlot m_Input = {};
     PictureSlot m_Dpb[MAX_DPB_SLOT_NUM] = {};
     uint32_t m_DpbSlotNum = 0;
+
     nri::Buffer* m_BitstreamHeaderUploadBuffer = nullptr;
     nri::Buffer* m_BitstreamBuffer = nullptr;
     nri::Buffer* m_MetadataBuffer = nullptr;
-    nri::Buffer* m_ResolvedMetadataBuffer = nullptr;         // VK: the readback buffer
+    nri::Buffer* m_ResolvedMetadataBuffer = nullptr; // VK: the readback buffer
     nri::Buffer* m_ResolvedMetadataReadbackBuffer = nullptr;
     nri::Queue* m_ResolveQueue = nullptr;
 
     bool m_Ready = false;
     bool m_Unsupported = false;
     bool m_UseFeedback = false;
-    std::vector<uint8_t> m_Headers;
 };
 
 } // namespace video_sample

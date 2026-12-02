@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Compare attachment resolves with explicit resolves of a multisampled render target.
+
 #include "NRIFramework.h"
 
 struct ConstantBufferLayout {
@@ -30,8 +32,7 @@ struct QueuedFrame {
 
 class Sample : public SampleBase {
 public:
-    Sample() {
-    }
+    Sample() = default;
 
     ~Sample();
 
@@ -226,7 +227,9 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
         nri::RootConstantDesc rootConstant = {1, sizeof(float), nri::StageBits::FRAGMENT_SHADER};
         nri::RootSamplerDesc rootSampler = {0, samplerDesc, nri::StageBits::FRAGMENT_SHADER};
+
         nri::DescriptorRangeDesc setConstantBuffer = {0, 1, nri::DescriptorType::CONSTANT_BUFFER, nri::StageBits::ALL};
+
         nri::DescriptorRangeDesc setTexture = {0, 1, nri::DescriptorType::TEXTURE, nri::StageBits::FRAGMENT_SHADER};
 
         nri::DescriptorSetDesc descriptorSetDescs[] = {
@@ -243,7 +246,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         pipelineLayoutDesc.descriptorSetNum = helper::GetCountOf(descriptorSetDescs);
         pipelineLayoutDesc.descriptorSets = descriptorSetDescs;
         pipelineLayoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
-
         NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
     }
 
@@ -312,7 +314,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         graphicsPipelineDesc.outputMerger = outputMergerDesc;
         graphicsPipelineDesc.shaders = shaderStages;
         graphicsPipelineDesc.shaderNum = helper::GetCountOf(shaderStages);
-
         NRI_ABORT_ON_FAILURE(NRI.CreateGraphicsPipeline(*m_Device, graphicsPipelineDesc, m_Pipeline));
     }
 
@@ -322,7 +323,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         descriptorPoolDesc.constantBufferMaxNum = GetQueuedFrameNum();
         descriptorPoolDesc.textureMaxNum = 1;
         descriptorPoolDesc.samplerMaxNum = 1;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 
@@ -347,7 +347,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
             textureDesc.height = (nri::Dim_t)GetOutputResolution().y;
             textureDesc.sampleNum = sampleNum;
             textureDesc.mipNum = 1;
-
             NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, textureDesc, m_TextureMsaa));
         }
 
@@ -359,7 +358,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
             textureDesc.width = texture.GetWidth();
             textureDesc.height = texture.GetHeight();
             textureDesc.mipNum = texture.GetMipNum();
-
             NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, textureDesc, m_Texture));
         }
 
@@ -367,7 +365,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
             nri::BufferDesc bufferDesc = {};
             bufferDesc.size = constantBufferSize * GetQueuedFrameNum();
             bufferDesc.usage = nri::BufferUsageBits::CONSTANT;
-
             NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, m_ConstantBuffer));
         }
 
@@ -375,7 +372,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
             nri::BufferDesc bufferDesc = {};
             bufferDesc.size = indexDataAlignedSize + vertexDataSize;
             bufferDesc.usage = nri::BufferUsageBits::VERTEX | nri::BufferUsageBits::INDEX;
-
             NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, m_GeometryBuffer));
 
             m_GeometryOffset = indexDataAlignedSize;
@@ -406,13 +402,11 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     {
         { // Attachment MSAA
             nri::TextureViewDesc textureViewDesc = {m_TextureMsaa, nri::TextureView::COLOR_ATTACHMENT, swapChainFormat};
-
             NRI_ABORT_ON_FAILURE(NRI.CreateTextureView(textureViewDesc, m_AttachmentMsaa));
         }
 
         { // Read-only texture
             nri::TextureViewDesc textureViewDesc = {m_Texture, nri::TextureView::TEXTURE, texture.GetFormat()};
-
             NRI_ABORT_ON_FAILURE(NRI.CreateTextureView(textureViewDesc, m_TextureShaderResource));
         }
 
@@ -423,7 +417,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
             bufferViewDesc.type = nri::BufferView::CONSTANT_BUFFER;
             bufferViewDesc.offset = i * constantBufferSize;
             bufferViewDesc.size = constantBufferSize;
-
             NRI_ABORT_ON_FAILURE(NRI.CreateBufferView(bufferViewDesc, m_QueuedFrames[i].constantBufferView));
 
             m_QueuedFrames[i].constantBufferViewOffset = bufferViewDesc.offset;
@@ -464,7 +457,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         bufferData.buffer = m_GeometryBuffer;
         bufferData.data = geometryBufferData.data();
         bufferData.after = {nri::AccessBits::INDEX_BUFFER | nri::AccessBits::VERTEX_BUFFER};
-
         NRI_ABORT_ON_FAILURE(NRI.UploadData(*m_GraphicsQueue, &textureData, 1, &bufferData, 1));
     }
 
@@ -578,7 +570,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         { // Barriers
             nri::TextureBarrierDesc textureBarriers[2] = {};
-
             textureBarriers[0].texture = swapChainTexture.texture;
             textureBarriers[0].after = resolveDstState;
 
@@ -597,7 +588,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             nri::BarrierDesc barrierGroup = {};
             barrierGroup.textureNum = isAlreadyAttachment ? 1 : 2;
             barrierGroup.textures = textureBarriers;
-
             NRI.CmdBarrier(*commandBuffer, barrierGroup);
         }
 
@@ -617,7 +607,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             nri::RenderingDesc renderingDesc = {};
             renderingDesc.colorNum = 1;
             renderingDesc.colors = &colorAttachmentDesc;
-
             NRI.CmdBeginRendering(*commandBuffer, renderingDesc);
             {
                 helper::Annotation annotation(NRI, *commandBuffer, "Triangle");
@@ -665,11 +654,10 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 nri::BarrierDesc barrierGroup = {};
                 barrierGroup.textureNum = 1;
                 barrierGroup.textures = &textureBarrier;
-
                 NRI.CmdBarrier(*commandBuffer, barrierGroup);
             }
 
-            // Resolve (slow, off chip)
+            // Explicit resolve needs the multisampled contents stored by the render pass.
             NRI.CmdResolveTexture(*commandBuffer, *swapChainTexture.texture, nullptr, *m_TextureMsaa, nullptr, m_ResolveOp);
         }
 
@@ -682,7 +670,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             nri::BarrierDesc barrierGroup = {};
             barrierGroup.textureNum = 1;
             barrierGroup.textures = &textureBarrier;
-
             NRI.CmdBarrier(*commandBuffer, barrierGroup);
         }
 
@@ -714,7 +701,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             nri::BarrierDesc barrierGroup = {};
             barrierGroup.textureNum = 1;
             barrierGroup.textures = &textureBarrier;
-
             NRI.CmdBarrier(*commandBuffer, barrierGroup);
         }
     }
@@ -735,7 +721,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         queueSubmitDesc.commandBufferNum = 1;
         queueSubmitDesc.signalFences = &renderingFinishedFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 
@@ -752,7 +737,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::QueueSubmitDesc queueSubmitDesc = {};
         queueSubmitDesc.signalFences = &signalFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 }

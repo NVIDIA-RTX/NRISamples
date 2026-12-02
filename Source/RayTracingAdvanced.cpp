@@ -1,5 +1,8 @@
 // © 2026 NVIDIA Corporation
 
+// Build a procedural BLAS, query its compacted size, then clone, compact and update it.
+// This exercises acceleration-structure commands without tracing rays.
+
 #include "TestShared.h"
 
 #include "Extensions/NRIRayTracing.h"
@@ -19,7 +22,7 @@ struct AccelerationStructureGuard {
     std::vector<nri::AccelerationStructure*> accelerationStructures;
 };
 
-bool Run(test::Context& context, const test::Settings& settings) {
+static inline bool Run(test::Context& context, const test::Settings& settings) {
     if (!context.Initialize(settings) || context.skipped)
         return context.skipped;
 
@@ -39,6 +42,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
     aabbBufferDesc.usage = nri::BufferUsageBits::ACCELERATION_STRUCTURE_BUILD_INPUT;
     nri::Buffer* aabbBuffer = nullptr;
     TEST_CHECK(context.CreateBuffer(aabbBufferDesc, nri::MemoryLocation::HOST_UPLOAD, aabbBuffer));
+
     void* mapped = context.core.MapBuffer(*aabbBuffer, 0, sizeof(aabb));
     memcpy(mapped, &aabb, sizeof(aabb));
     context.core.UnmapBuffer(*aabbBuffer);
@@ -119,11 +123,13 @@ bool Run(test::Context& context, const test::Settings& settings) {
     nri::AccelerationStructure* sourceArray[] = {source};
     guard.interface.CmdWriteAccelerationStructureSizes(*commandBuffer, sourceArray, 1, *queryPool, 0);
     context.core.CmdCopyQueries(*commandBuffer, *queryPool, 0, 1, *readback, 0);
+
     TEST_CHECK(context.SubmitAndWait(*queue, *commandBuffer));
 
     const uint64_t* compactedSizePtr = (const uint64_t*)context.core.MapBuffer(*readback, 0, querySize);
     const uint64_t compactedSize = compactedSizePtr ? compactedSizePtr[0] : 0;
     context.core.UnmapBuffer(*readback);
+
     if (!compactedSize) {
         printf("FAIL  Compacted acceleration-structure size is zero\n");
 
@@ -151,6 +157,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
         TEST_CHECK(guard.interface.CreatePlacedAccelerationStructure(*context.device, compactMemory, 0, compactDesc, compact));
     } else
         TEST_CHECK(guard.interface.CreateCommittedAccelerationStructure(*context.device, nri::MemoryLocation::DEVICE, 0.0f, compactDesc, compact));
+
     guard.accelerationStructures.push_back(compact);
 
     context.core.ResetCommandAllocator(*commandAllocator);
@@ -166,8 +173,10 @@ bool Run(test::Context& context, const test::Settings& settings) {
     mapped = context.core.MapBuffer(*aabbBuffer, 0, sizeof(aabb));
     memcpy(mapped, &aabb, sizeof(aabb));
     context.core.UnmapBuffer(*aabbBuffer);
+
     buildDesc.src = source;
     guard.interface.CmdBuildBottomLevelAccelerationStructures(*commandBuffer, &buildDesc, 1);
+
     TEST_CHECK(context.SubmitAndWait(*queue, *commandBuffer));
 
     return test::Report("advanced acceleration structures", true);

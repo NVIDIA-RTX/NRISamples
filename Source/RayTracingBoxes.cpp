@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Trace a scene of instanced boxes using a shared BLAS, a TLAS, and indexed shader resources.
+
 #include "NRIFramework.h"
 
 #include <array>
@@ -8,131 +10,68 @@ constexpr auto BUILD_FLAGS = nri::AccelerationStructureBits::PREFER_FAST_TRACE;
 constexpr uint32_t BOX_NUM = 100000;
 constexpr float BOX_HALF_SIZE = 0.5f;
 
+// Four vertices per face; each row is one position.
 static const float positions[12 * 6] = {
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    -BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-    BOX_HALF_SIZE,
-};
+    -BOX_HALF_SIZE, -BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    -BOX_HALF_SIZE, -BOX_HALF_SIZE, BOX_HALF_SIZE,
+    -BOX_HALF_SIZE, BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    -BOX_HALF_SIZE, BOX_HALF_SIZE, BOX_HALF_SIZE,
+
+    BOX_HALF_SIZE, -BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    BOX_HALF_SIZE, -BOX_HALF_SIZE, BOX_HALF_SIZE,
+    BOX_HALF_SIZE, BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    BOX_HALF_SIZE, BOX_HALF_SIZE, BOX_HALF_SIZE,
+
+    -BOX_HALF_SIZE, -BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    -BOX_HALF_SIZE, -BOX_HALF_SIZE, BOX_HALF_SIZE,
+    BOX_HALF_SIZE, -BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    BOX_HALF_SIZE, -BOX_HALF_SIZE, BOX_HALF_SIZE,
+
+    -BOX_HALF_SIZE, BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    -BOX_HALF_SIZE, BOX_HALF_SIZE, BOX_HALF_SIZE,
+    BOX_HALF_SIZE, BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    BOX_HALF_SIZE, BOX_HALF_SIZE, BOX_HALF_SIZE,
+
+    -BOX_HALF_SIZE, -BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    -BOX_HALF_SIZE, BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    BOX_HALF_SIZE, -BOX_HALF_SIZE, -BOX_HALF_SIZE,
+    BOX_HALF_SIZE, BOX_HALF_SIZE, -BOX_HALF_SIZE,
+
+    -BOX_HALF_SIZE, -BOX_HALF_SIZE, BOX_HALF_SIZE,
+    -BOX_HALF_SIZE, BOX_HALF_SIZE, BOX_HALF_SIZE,
+    BOX_HALF_SIZE, -BOX_HALF_SIZE, BOX_HALF_SIZE,
+    BOX_HALF_SIZE, BOX_HALF_SIZE, BOX_HALF_SIZE};
 
 static const float texCoords[12 * 4] = {
-    0.0f,
-    0.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    1.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    1.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    1.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    1.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    1.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    0.0f,
-    0.0f,
-    1.0f,
-    1.0f,
-    1.0f,
-};
+    0.0f, 0.0f,
+    1.0f, 0.0f,
+    0.0f, 1.0f,
+    1.0f, 1.0f,
+
+    0.0f, 0.0f,
+    1.0f, 0.0f,
+    0.0f, 1.0f,
+    1.0f, 1.0f,
+
+    0.0f, 0.0f,
+    1.0f, 0.0f,
+    0.0f, 1.0f,
+    1.0f, 1.0f,
+
+    0.0f, 0.0f,
+    1.0f, 0.0f,
+    0.0f, 1.0f,
+    1.0f, 1.0f,
+
+    0.0f, 0.0f,
+    1.0f, 0.0f,
+    0.0f, 1.0f,
+    1.0f, 1.0f,
+
+    0.0f, 0.0f,
+    1.0f, 0.0f,
+    0.0f, 1.0f,
+    1.0f, 1.0f};
 
 static const uint16_t indices[12 * 3] = {
     0, 1, 2,
@@ -155,8 +94,7 @@ struct QueuedFrame {
 
 class Sample : public SampleBase {
 public:
-    Sample() {
-    }
+    Sample() = default;
 
     ~Sample();
 
@@ -253,8 +191,8 @@ Sample::~Sample() {
 
         NRI.DestroyFence(m_FrameFence);
 
-        for (size_t i = 0; i < m_MemoryAllocations.size(); i++)
-            NRI.FreeMemory(m_MemoryAllocations[i]);
+        for (nri::Memory* memory : m_MemoryAllocations)
+            NRI.FreeMemory(memory);
     }
 
     if (NRI.HasSwapChain())
@@ -303,7 +241,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     nri::Format swapChainFormat = nri::Format::UNKNOWN;
     CreateSwapChain(swapChainFormat);
-
     CreateRayTracingPipeline();
     CreateDescriptorSets();
     CreateRayTracingOutput(swapChainFormat);
@@ -370,6 +307,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         }
 
         NRI.CmdBarrier(commandBuffer, barrierDesc);
+
         NRI.CmdSetPipelineLayout(commandBuffer, nri::BindPoint::RAY_TRACING, *m_PipelineLayout);
         NRI.CmdSetPipeline(commandBuffer, *m_Pipeline);
 
@@ -394,8 +332,8 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         barrierDesc.textures = textureTransitions + 1;
         barrierDesc.textureNum = 1;
         barrierDesc.bufferNum = 0;
-
         NRI.CmdBarrier(commandBuffer, barrierDesc);
+
         NRI.CmdCopyTexture(commandBuffer, *m_BackBuffer->texture, nullptr, *m_RayTracingOutput, nullptr);
 
         // Present
@@ -404,7 +342,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         barrierDesc.textures = textureTransitions;
         barrierDesc.textureNum = 1;
-
         NRI.CmdBarrier(commandBuffer, barrierDesc);
     }
     NRI.EndCommandBuffer(commandBuffer);
@@ -430,7 +367,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         queueSubmitDesc.commandBufferNum = 1;
         queueSubmitDesc.signalFences = signalFences;
         queueSubmitDesc.signalFenceNum = helper::GetCountOf(signalFences);
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 
@@ -448,7 +384,6 @@ void Sample::CreateSwapChain(nri::Format& swapChainFormat) {
     swapChainDesc.height = (uint16_t)GetOutputResolution().y;
     swapChainDesc.textureNum = GetOptimalSwapChainTextureNum();
     swapChainDesc.queuedFrameNum = GetQueuedFrameNum();
-
     NRI_ABORT_ON_FAILURE(NRI.CreateSwapChain(*m_Device, swapChainDesc, m_SwapChain));
 
     uint32_t swapChainTextureNum = 0;
@@ -505,7 +440,6 @@ void Sample::CreateRayTracingPipeline() {
     pipelineLayoutDesc.descriptorSets = descriptorSetDescs;
     pipelineLayoutDesc.descriptorSetNum = helper::GetCountOf(descriptorSetDescs);
     pipelineLayoutDesc.shaderStages = nri::StageBits::RAYGEN_SHADER | nri::StageBits::CLOSEST_HIT_SHADER;
-
     NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
 
     const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
@@ -530,7 +464,6 @@ void Sample::CreateRayTracingPipeline() {
     pipelineDesc.shaderGroups = shaderGroupDescs;
     pipelineDesc.shaderGroupNum = helper::GetCountOf(shaderGroupDescs);
     pipelineDesc.shaderLibrary = &shaderLibrary;
-
     NRI_ABORT_ON_FAILURE(NRI.CreateRayTracingPipeline(*m_Device, pipelineDesc, m_Pipeline));
 }
 
@@ -574,7 +507,6 @@ void Sample::CreateDescriptorSets() {
     descriptorPoolDesc.accelerationStructureMaxNum = 1;
     descriptorPoolDesc.bufferMaxNum = BOX_NUM * 2;
     descriptorPoolDesc.descriptorSetMaxNum = helper::GetCountOf(m_DescriptorSets);
-
     NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     NRI_ABORT_ON_FAILURE(NRI.AllocateDescriptorSets(*m_DescriptorPool, *m_PipelineLayout, 0, &m_DescriptorSets[0], 1, 0));
     NRI_ABORT_ON_FAILURE(NRI.AllocateDescriptorSets(*m_DescriptorPool, *m_PipelineLayout, 1, &m_DescriptorSets[1], 1, BOX_NUM));
@@ -674,7 +606,6 @@ void Sample::CreateBottomLevelAccelerationStructure() {
     accelerationStructureDesc.flags = BUILD_FLAGS;
     accelerationStructureDesc.geometryOrInstanceNum = 1;
     accelerationStructureDesc.geometries = &object;
-
     NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructure(*m_Device, accelerationStructureDesc, m_BLAS));
 
     nri::MemoryDesc memoryDesc = {};
@@ -702,7 +633,6 @@ void Sample::CreateTopLevelAccelerationStructure() {
     accelerationStructureDesc.type = nri::AccelerationStructureType::TOP_LEVEL;
     accelerationStructureDesc.flags = BUILD_FLAGS;
     accelerationStructureDesc.geometryOrInstanceNum = BOX_NUM;
-
     NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructure(*m_Device, accelerationStructureDesc, m_TLAS));
 
     nri::MemoryDesc memoryDesc = {};
@@ -813,7 +743,6 @@ void Sample::BuildBottomLevelAccelerationStructure(nri::AccelerationStructure& a
         desc.geometries = objects;
         desc.geometryNum = objectNum;
         desc.scratchBuffer = scratchBuffer;
-
         NRI.CmdBuildBottomLevelAccelerationStructures(*commandBuffer, &desc, 1);
     }
     NRI.EndCommandBuffer(*commandBuffer);
@@ -850,7 +779,6 @@ void Sample::BuildTopLevelAccelerationStructure(nri::AccelerationStructure& acce
         desc.instanceNum = instanceNum;
         desc.instanceBuffer = &instanceBuffer;
         desc.scratchBuffer = scratchBuffer;
-
         NRI.CmdBuildTopLevelAccelerationStructures(*commandBuffer, &desc, 1);
     }
     NRI.EndCommandBuffer(*commandBuffer);

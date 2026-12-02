@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Draw a textured triangle with indexed geometry, per-frame constants, and optional multiview rendering.
+
 #include "NRIFramework.h"
 
 #include <fstream>
@@ -38,8 +40,7 @@ struct QueuedFrame {
 
 class Sample : public SampleBase {
 public:
-    Sample() {
-    }
+    Sample() = default;
 
     ~Sample();
 
@@ -267,7 +268,9 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
         nri::RootConstantDesc rootConstant = {1, sizeof(float), nri::StageBits::FRAGMENT_SHADER};
         nri::RootSamplerDesc rootSampler = {0, samplerDesc, nri::StageBits::FRAGMENT_SHADER};
+
         nri::DescriptorRangeDesc setConstantBuffer = {0, 1, nri::DescriptorType::CONSTANT_BUFFER, nri::StageBits::ALL};
+
         nri::DescriptorRangeDesc setTexture = {0, 1, nri::DescriptorType::TEXTURE, nri::StageBits::FRAGMENT_SHADER};
 
         nri::DescriptorSetDesc descriptorSetDescs[] = {
@@ -284,7 +287,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         pipelineLayoutDesc.descriptorSetNum = helper::GetCountOf(descriptorSetDescs);
         pipelineLayoutDesc.descriptorSets = descriptorSetDescs;
         pipelineLayoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
-
         NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
     }
 
@@ -370,7 +372,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         descriptorPoolDesc.descriptorSetMaxNum = GetQueuedFrameNum() + 1;
         descriptorPoolDesc.constantBufferMaxNum = GetQueuedFrameNum();
         descriptorPoolDesc.textureMaxNum = 1;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 
@@ -394,7 +395,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
             textureDesc.width = texture.GetWidth();
             textureDesc.height = texture.GetHeight();
             textureDesc.mipNum = texture.GetMipNum();
-
             NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, textureDesc, m_Texture));
         }
 
@@ -483,7 +483,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         bufferData.buffer = m_GeometryBuffer;
         bufferData.data = geometryBufferData.data();
         bufferData.after = {nri::AccessBits::INDEX_BUFFER | nri::AccessBits::VERTEX_BUFFER};
-
         NRI_ABORT_ON_FAILURE(NRI.UploadData(*m_GraphicsQueue, &textureData, 1, &bufferData, 1));
     }
 
@@ -529,6 +528,7 @@ void Sample::PrepareFrame(uint32_t) {
 void Sample::RenderFrame(uint32_t frameIndex) {
     nri::Dim_t w = (nri::Dim_t)GetOutputResolution().x;
     nri::Dim_t h = (nri::Dim_t)GetOutputResolution().y;
+
     nri::Dim_t w2 = w / 2;
     nri::Dim_t h2 = h / 2;
     nri::Dim_t w4 = w / 4;
@@ -567,10 +567,9 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::BarrierDesc barrierDesc = {};
         barrierDesc.textureNum = 1;
         barrierDesc.textures = &textureBarriers;
-
         NRI.CmdBarrier(*commandBuffer, barrierDesc);
 
-        // Single- or multi- view
+        // A nonzero view mask broadcasts draws to the selected views.
         nri::AttachmentDesc colorAttachmentDesc = {};
         colorAttachmentDesc.descriptor = swapChainTexture.colorAttachment;
 
@@ -578,7 +577,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         renderingDesc.colorNum = 1;
         renderingDesc.colors = &colorAttachmentDesc;
         renderingDesc.viewMask = m_Multiview ? VIEW_MASK : 0;
-
         NRI.CmdBeginRendering(*commandBuffer, renderingDesc);
         {
             {
@@ -587,7 +585,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 nri::ClearAttachmentDesc clearDesc = {};
                 clearDesc.planes = nri::PlaneBits::COLOR;
                 clearDesc.value.color.f = COLOR_0;
-
                 NRI.CmdClearAttachments(*commandBuffer, &clearDesc, 1, nullptr, 0);
 
                 clearDesc.value.color.f = COLOR_1;
@@ -595,7 +592,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 nri::Rect rects[2];
                 rects[0] = {0, 0, w2, h2};
                 rects[1] = {(int16_t)w2, (int16_t)h2, w2, h2};
-
                 NRI.CmdClearAttachments(*commandBuffer, &clearDesc, 1, rects, helper::GetCountOf(rects));
             }
 
@@ -646,24 +642,13 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
                 if (m_Multiview) {
                     nri::Rect scissor[2] = {
-                        {static_cast<int16_t>(0 + w4),
-                            static_cast<int16_t>(h2),
-                            static_cast<Nri(nri::Dim_t)>(w4),
-                            static_cast<Nri(nri::Dim_t)>(h2)},
-                        {static_cast<int16_t>(w2 + w4),
-                            static_cast<int16_t>(h2),
-                            static_cast<Nri(nri::Dim_t)>(w4),
-                            static_cast<Nri(nri::Dim_t)>(h2)},
+                        {static_cast<int16_t>(w4), static_cast<int16_t>(h2), w4, h2},
+                        {static_cast<int16_t>(w2 + w4), static_cast<int16_t>(h2), w4, h2},
                     };
 
                     NRI.CmdSetScissors(*commandBuffer, scissor, helper::GetCountOf(scissor));
                 } else {
-                    nri::Rect scissor = {
-                        static_cast<int16_t>(w2),
-                        static_cast<int16_t>(h2),
-                        static_cast<Nri(nri::Dim_t)>(w2),
-                        static_cast<Nri(nri::Dim_t)>(h2)};
-
+                    nri::Rect scissor = {static_cast<int16_t>(w2), static_cast<int16_t>(h2), w2, h2};
                     NRI.CmdSetScissors(*commandBuffer, &scissor, 1);
                 }
 
@@ -687,7 +672,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         textureBarriers.before = textureBarriers.after;
         textureBarriers.after = {nri::AccessBits::NONE, nri::Layout::PRESENT, nri::StageBits::NONE};
-
         NRI.CmdBarrier(*commandBuffer, barrierDesc);
     }
     NRI.EndCommandBuffer(*commandBuffer);
@@ -707,7 +691,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         queueSubmitDesc.commandBufferNum = 1;
         queueSubmitDesc.signalFences = &renderingFinishedFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 
@@ -724,7 +707,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::QueueSubmitDesc queueSubmitDesc = {};
         queueSubmitDesc.signalFences = &signalFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 }

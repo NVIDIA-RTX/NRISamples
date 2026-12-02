@@ -1,15 +1,17 @@
 // © 2024 NVIDIA Corporation
 
+// Experiment with latency markers, input sampling, CPU/GPU workloads, and swap chain pacing.
+
 #include "NRIFramework.h"
 
-// Tweakables, which must be set only once
+// Startup options; change these before creating the swap chain.
 constexpr bool ALLOW_LOW_LATENCY = true;
 constexpr bool WAITABLE_SWAP_CHAIN = false;
 constexpr bool EMULATE_BAD_PRACTICE = false;
 constexpr bool VSYNC = false;
 constexpr uint32_t WAITABLE_SWAP_CHAIN_MAX_FRAME_LATENCY = 1; // 2 helps to avoid "TOTAL = GPU + CPU" time issue
 constexpr uint32_t QUEUED_FRAMES_MAX_NUM = 3;
-constexpr uint32_t CTA_NUM = 38000; // TODO: tuned to reach ~1ms on RTX 4080
+constexpr uint32_t CTA_NUM = 38000; // Tuned for roughly 1 ms of GPU work on an RTX 4080
 constexpr uint32_t WORKLOAD_ELEMENT_SIZE = 2 * sizeof(float);
 constexpr uint32_t COLOR_LATENCY_SLEEP = NriBgra(255, 0, 0);
 constexpr uint32_t COLOR_SIMULATION = NriBgra(0, 255, 0);
@@ -161,7 +163,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
             swapChainDesc.flags |= nri::SwapChainBits::WAITABLE;
         if (m_AllowLowLatency)
             swapChainDesc.flags |= nri::SwapChainBits::ALLOW_LOW_LATENCY;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateSwapChain(*m_Device, swapChainDesc, m_SwapChain));
 
         uint32_t swapChainTextureNum;
@@ -197,21 +198,18 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         bufferDesc.size = CTA_NUM * 256 * WORKLOAD_ELEMENT_SIZE;
         bufferDesc.usage = nri::BufferUsageBits::SHADER_RESOURCE_STORAGE;
         bufferDesc.structureStride = WORKLOAD_ELEMENT_SIZE;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, m_Buffer));
 
         nri::ResourceGroupDesc resourceGroupDesc = {};
         resourceGroupDesc.memoryLocation = nri::MemoryLocation::DEVICE;
         resourceGroupDesc.bufferNum = 1;
         resourceGroupDesc.buffers = &m_Buffer;
-
         NRI_ABORT_ON_FAILURE(NRI.AllocateAndBindMemory(*m_Device, resourceGroupDesc, &m_Memory));
 
         nri::BufferViewDesc bufferViewDesc = {};
         bufferViewDesc.buffer = m_Buffer;
         bufferViewDesc.size = nri::WHOLE_SIZE;
         bufferViewDesc.type = nri::BufferView::STORAGE_STRUCTURED_BUFFER;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateBufferView(bufferViewDesc, m_BufferStorage));
     }
 
@@ -237,7 +235,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         nri::DescriptorPoolDesc descriptorPoolDesc = {};
         descriptorPoolDesc.descriptorSetMaxNum = 1;
         descriptorPoolDesc.storageStructuredBufferMaxNum = 1;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
         NRI_ABORT_ON_FAILURE(NRI.AllocateDescriptorSets(*m_DescriptorPool, *m_PipelineLayout, 0, &m_DescriptorSet, 1, 0));
 
@@ -292,14 +289,14 @@ void Sample::PrepareFrame(uint32_t frameIndex) {
     const uint64_t presentId = 1ull + frameIndex;
 
     // Emulate CPU workload
-    double begin = m_Timer.GetTimeStamp() + m_CpuWorkload;
-    while (m_Timer.GetTimeStamp() < begin)
+    double simulationEndTime = m_Timer.GetTimeStamp() + m_CpuWorkload;
+    while (m_Timer.GetTimeStamp() < simulationEndTime)
         ;
 
     bool enableLowLatencyPrev = m_EnableLowLatency;
     uint32_t queuedFrameNumPrev = m_QueuedFrameNum;
 
-    if(IsHalfTimeLimitReached() && m_AllowLowLatency)
+    if (IsHalfTimeLimitReached() && m_AllowLowLatency)
         m_EnableLowLatency = !m_EnableLowLatency;
 
     ImGui::NewFrame();
@@ -333,15 +330,18 @@ void Sample::PrepareFrame(uint32_t frameIndex) {
             ImGui::Text("CPU workload (ms):");
             ImGui::SetNextItemWidth(210.0f);
             ImGui::SliderFloat("##CPU", &m_CpuWorkload, 0.0f, 1000.0f / 30.0f, "%.1f", ImGuiSliderFlags_NoInput);
+
             ImGui::Text("GPU workload (pigeons):");
             ImGui::SetNextItemWidth(210.0f);
             ImGui::SliderInt("##GPU", (int32_t*)&m_GpuWorkload, 1, 20, "%d", ImGuiSliderFlags_NoInput);
+
             ImGui::Text("Queued frames:");
             ImGui::SetNextItemWidth(210.0f);
             ImGui::SliderInt("##Frames", (int32_t*)&m_QueuedFrameNum, 1, QUEUED_FRAMES_MAX_NUM, "%d", ImGuiSliderFlags_NoInput);
 
             ImGui::BeginDisabled(!m_AllowLowLatency);
             ImGui::Checkbox("Low latency (F1)", &m_EnableLowLatency);
+
             if (m_AllowLowLatency && IsKeyToggled(Key::F1))
                 m_EnableLowLatency = !m_EnableLowLatency;
             ImGui::EndDisabled();
@@ -352,6 +352,7 @@ void Sample::PrepareFrame(uint32_t frameIndex) {
             ImGui::BeginDisabled();
             bool waitable = WAITABLE_SWAP_CHAIN;
             ImGui::Checkbox(s, &waitable);
+
             bool badPractice = EMULATE_BAD_PRACTICE;
             ImGui::Checkbox("Bad practice", &badPractice);
             ImGui::EndDisabled();
@@ -365,7 +366,6 @@ void Sample::PrepareFrame(uint32_t frameIndex) {
         nri::LatencySleepMode sleepMode = {};
         sleepMode.lowLatencyMode = m_EnableLowLatency;
         sleepMode.lowLatencyBoost = m_EnableLowLatency;
-
         NRI.SetLatencySleepMode(*m_SwapChain, sleepMode);
     }
 
@@ -416,7 +416,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             nri::BarrierDesc barriers = {};
             barriers.textureNum = 1;
             barriers.textures = &swapchainBarrier;
-
             NRI.CmdBarrier(commandBuffer, barriers);
         }
 
@@ -438,7 +437,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 nri::BarrierDesc barriers = {};
                 barriers.globalNum = 1;
                 barriers.globals = &storageBarrier;
-
                 NRI.CmdBarrier(commandBuffer, barriers);
             }
         }
@@ -459,7 +457,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             clearDesc.colorAttachmentIndex = 0;
             clearDesc.planes = nri::PlaneBits::COLOR;
             clearDesc.value.color.f = {0.0f, 0.1f, 0.0f, 1.0f};
-
             NRI.CmdClearAttachments(commandBuffer, &clearDesc, 1, nullptr, 0);
 
             CmdDrawImgui(commandBuffer, imguiRenderData, swapChainTexture.attachmentFormat, 1.0f, true);
@@ -473,7 +470,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             nri::BarrierDesc barriers = {};
             barriers.textureNum = 1;
             barriers.textures = &swapchainBarrier;
-
             NRI.CmdBarrier(commandBuffer, barriers);
         }
 

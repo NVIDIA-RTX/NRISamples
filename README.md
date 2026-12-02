@@ -31,30 +31,38 @@ Run executables from `_Bin` with the working directory set to the project root s
 
 ## SAMPLES
 
+Start with [Clear](Source/Clear.cpp) for the device, swap chain, and frame loop, then [Triangle](Source/Triangle.cpp) for pipelines, descriptors, and uploads. [Readback](Source/Readback.cpp) shows the reverse transfer to the CPU; [AsyncCompute](Source/AsyncCompute.cpp) adds work on a second queue and the fences connecting it to graphics.
+
+The interactive demos derive from `SampleBase`: `Initialize` creates resources, `PrepareFrame` updates CPU data and UI, and `RenderFrame` records and submits GPU work. A queued frame owns reusable command objects; the acquired swap chain image selects the render target. Their indices serve different purposes.
+
+The headless examples built on [TestShared.h](Source/TestShared.h) follow a shorter path: initialize a `test::Context`, run the commands, wait, and report `PASS`, `FAIL`, or `SKIP`. The context owns registered NRI objects and cleans them up when the context leaves scope. Unsupported features produce `SKIP`. Use `--api=D3D12` or `--api=VULKAN` to select a backend, and `--debugNRI` / `--debugAPI` to enable validation.
+
+Each headless example checks a different scope. Copy, streaming, and vertex-input cases compare readback data. `IndirectCommands`, `MeshShader`, and `GraphicsPipelineStates` exercise command recording and submission without comparing rendered pixels. Their `PASS` reports completion of that scope. Run with validation enabled to check API usage as well.
+
 - [AsyncCompute](Source/AsyncCompute.cpp) - demonstrates parallel execution of graphics and compute workloads
 - [BindlessSceneViewer](Source/BindlessSceneViewer.cpp) - bindless GPU-driven rendering test
 - [Buffers](Source/Buffers.c) - buffer creation, copying and readback
 - [Clear](Source/Clear.cpp) - minimal example of rendering using framebuffer clears only
-- [ClearStorage](Source/ClearStorage.c) - clear storage testing
+- [ClearStorage](Source/ClearStorage.c) - clears storage buffers and textures through bound descriptors
 - [CopyTests](Source/CopyTests.cpp) - validates core copy commands and synchronous host texture copies
 - [DeviceInfo](Source/DeviceInfo.c) - queries and prints information about GPU adapters in the system
 - [DescriptorPoolIndexing](Source/DescriptorPoolIndexing.cpp) - HLSL dynamic resources through a directly indexed descriptor pool
 - [DescriptorHeapIndexing](Source/DescriptorHeapIndexing.cpp) - HLSL dynamic resources through a directly indexed descriptor heap
 - [DescriptorManagement](Source/DescriptorManagement.cpp) - descriptor copying, pool switching, update-after-set and pool recycling testing
 - [DedicatedQueues](Source/DedicatedQueues.cpp) - dedicated copy queue, synchronization and copy-queue timestamp testing
-- [GraphicsPipelineStates](Source/GraphicsPipelineStates.cpp) - dynamic graphics state, geometry, tessellation and less common rasterization testing
+- [GraphicsPipelineStates](Source/GraphicsPipelineStates.cpp) - exercises dynamic state, geometry, tessellation, and rasterization commands
 - [GraphicsVertexInput](Source/GraphicsVertexInput.cpp) - vertex input, geometry and tessellation draw testing
 - [InputAttachment](Source/InputAttachment.cpp) - "dynamic rendering local read" demonstration (reading on-chip rendering results)
-- [IndirectCommands](Source/IndirectCommands.cpp) - indirect graphics and compute command testing
+- [IndirectCommands](Source/IndirectCommands.cpp) - records indirect draws and compute dispatches, including count-buffer draws
 - [LowLatency](Source/LowLatency.cpp) - low latency demonstration
 - [MemoryAliasing](Source/MemoryAliasing.cpp) - overlapping resource memory testing
-- [MeshShader](Source/MeshShader.cpp) - direct and indirect mesh shader dispatch testing
+- [MeshShader](Source/MeshShader.cpp) - records direct and indirect mesh shader draws
 - [Multisample](Source/Multisample.cpp) - multisample rendering testing
 - [MultiThreading](Source/MultiThreading.cpp) - shows advantages of multi-threaded command buffer recording
 - [Multiview](Source/Multiview.cpp) - multiview demonstration in _LAYER_BASED_ mode (VK and D3D12 compatible)
 - [Queries](Source/Queries.cpp) - timestamp, occlusion and calibrated timestamp testing
-- [RayTracingAdvanced](Source/RayTracingAdvanced.cpp) - procedural geometry, update, clone and compaction testing
-- [RayTracingBoxes](Source/RayTracingBoxes.cpp) - a more advanced ray tracing example with many BLASes in TLAS
+- [RayTracingAdvanced](Source/RayTracingAdvanced.cpp) - builds an AABB acceleration structure, queries its compacted size, then exercises clone, compaction, and update
+- [RayTracingBoxes](Source/RayTracingBoxes.cpp) - traces many instances of a shared box BLAS through a TLAS
 - [RayTracingTriangle](Source/RayTracingTriangle.cpp) - simple triangle rendering through ray tracing
 - [Readback](Source/Readback.cpp) - getting data from the GPU back to the CPU
 - [Resize](Source/Resize.cpp) - demonstrates window resize

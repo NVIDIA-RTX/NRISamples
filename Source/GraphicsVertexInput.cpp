@@ -1,10 +1,13 @@
 // © 2026 NVIDIA Corporation
 
+// Draw a grid of pipeline and draw-command variants, then check the pixels in each cell.
+// Guard vertices and nonzero offsets expose mistakes in vertex and index addressing.
+
 #include "TestShared.h"
 
 namespace {
 
-bool CreatePipeline(test::Context& context, const nri::GraphicsPipelineDesc& desc) {
+static inline bool CreatePipeline(test::Context& context, const nri::GraphicsPipelineDesc& desc) {
     nri::Pipeline* pipeline = nullptr;
     TEST_CHECK(context.core.CreateGraphicsPipeline(*context.device, desc, pipeline));
     context.Track(pipeline);
@@ -12,7 +15,7 @@ bool CreatePipeline(test::Context& context, const nri::GraphicsPipelineDesc& des
     return true;
 }
 
-bool CreateCachedPipeline(test::Context& context, nri::GraphicsPipelineDesc desc, nri::Pipeline*& pipeline) {
+static inline bool CreateCachedPipeline(test::Context& context, nri::GraphicsPipelineDesc desc, nri::Pipeline*& pipeline) {
     nri::PipelineCache* cache = nullptr;
     if (context.deviceDesc->features.pipelineCache) {
         const nri::PipelineCacheDesc cacheDesc = {};
@@ -27,6 +30,7 @@ bool CreateCachedPipeline(test::Context& context, nri::GraphicsPipelineDesc desc
                 context.Track(pipeline);
             else
                 TEST_CHECK(result == nri::Result::FAILURE && pipeline == nullptr);
+
             desc.flags &= ~nri::GraphicsPipelineBits::FAIL_ON_CACHE_MISS;
         }
     }
@@ -40,8 +44,10 @@ bool CreateCachedPipeline(test::Context& context, nri::GraphicsPipelineDesc desc
     if (cache) {
         uint64_t size = 0;
         TEST_CHECK(context.core.GetPipelineCacheData(*cache, nullptr, size));
+
         std::vector<uint8_t> bytes(size);
         TEST_CHECK(context.core.GetPipelineCacheData(*cache, bytes.data(), size));
+
         const nri::PipelineCacheDesc cacheDesc = {bytes.data(), size};
         TEST_CHECK(context.core.CreatePipelineCache(*context.device, cacheDesc, cache));
         context.Track(cache);
@@ -57,7 +63,7 @@ bool CreateCachedPipeline(test::Context& context, nri::GraphicsPipelineDesc desc
     return true;
 }
 
-bool Run(test::Context& context, const test::Settings& settings) {
+static inline bool Run(test::Context& context, const test::Settings& settings) {
     if (!context.Initialize(settings) || context.skipped)
         return context.skipped;
 
@@ -108,6 +114,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
     attribute.offset = 4;
     attribute.d3d = {"POSITION", 0};
     const nri::VertexInputDesc vertexInput = {&attribute, 1, &stream, 1};
+
     nri::GraphicsPipelineDesc graphicsPipelineDesc = {};
     graphicsPipelineDesc.pipelineLayout = pipelineLayout;
     graphicsPipelineDesc.vertexInput = &vertexInput;
@@ -118,7 +125,6 @@ bool Run(test::Context& context, const test::Settings& settings) {
     graphicsPipelineDesc.outputMerger = outputMerger;
     graphicsPipelineDesc.shaders = shaders;
     graphicsPipelineDesc.shaderNum = 2;
-
     nri::Pipeline* pipeline = nullptr;
     TEST_CHECK(context.core.CreateGraphicsPipeline(*context.device, graphicsPipelineDesc, pipeline));
     context.Track(pipeline);
@@ -158,6 +164,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
         geometryPipelineDesc.shaders = geometryShaders;
         geometryPipelineDesc.shaderNum = 3;
         TEST_CHECK(CreateCachedPipeline(context, geometryPipelineDesc, geometryPipeline));
+
         geometryPipelineDesc.shaderNum = 2;
         TEST_CHECK(CreatePipeline(context, geometryPipelineDesc));
     }
@@ -175,6 +182,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
         tessellationPipelineDesc.shaders = tessellationShaders;
         tessellationPipelineDesc.shaderNum = 4;
         TEST_CHECK(CreateCachedPipeline(context, tessellationPipelineDesc, tessellationPipeline));
+
         tessellationPipelineDesc.shaderNum = 3;
         TEST_CHECK(CreatePipeline(context, tessellationPipelineDesc));
 
@@ -228,27 +236,41 @@ bool Run(test::Context& context, const test::Settings& settings) {
 
     nri::CommandAllocator* commandAllocator = nullptr;
     nri::CommandBuffer* commandBuffer = nullptr;
+
     nri::BufferDesc readbackDesc = {};
     readbackDesc.size = 256 * 64;
     nri::Buffer* readback = nullptr;
     TEST_CHECK(context.CreateBuffer(readbackDesc, nri::MemoryLocation::HOST_READBACK, readback));
+
+    // One buffer holds two strided draw records, two indexed records, index data and a count.
+    // The second non-indexed record stays zero to exercise a no-op draw.
+    constexpr uint32_t argumentBufferSize = 256;
+    constexpr uint32_t drawArgumentOffset = 16;
+    constexpr uint32_t indexedArgumentOffset = 96;
+    constexpr uint32_t argumentStride = 32;
+    constexpr uint32_t indexDataOffset = 192;
+    constexpr uint32_t countArgumentOffset = 224;
+
     nri::BufferDesc argumentDesc = {};
-    argumentDesc.size = 256;
+    argumentDesc.size = argumentBufferSize;
     argumentDesc.usage = nri::BufferUsageBits::ARGUMENT | nri::BufferUsageBits::INDEX;
     nri::Buffer* arguments = nullptr;
     TEST_CHECK(context.CreateBuffer(argumentDesc, nri::MemoryLocation::DEVICE, arguments));
-    uint8_t argumentData[256] = {};
+
+    uint8_t argumentData[argumentBufferSize] = {};
     const nri::DrawDesc draw = {3, 1, 3, 7};
     const nri::DrawIndexedDesc indexedDraw = {3, 1, 1, -3, 7};
     const uint16_t indices[] = {65535, 65535, 6, 7, 8};
     const uint32_t count = 1;
-    memcpy(argumentData + 16, &draw, sizeof(draw));
-    memcpy(argumentData + 96, &indexedDraw, sizeof(indexedDraw));
-    memcpy(argumentData + 128, &indexedDraw, sizeof(indexedDraw));
-    memcpy(argumentData + 192, indices, sizeof(indices));
-    memcpy(argumentData + 224, &count, sizeof(count));
+    memcpy(argumentData + drawArgumentOffset, &draw, sizeof(draw));
+    memcpy(argumentData + indexedArgumentOffset, &indexedDraw, sizeof(indexedDraw));
+    memcpy(argumentData + indexedArgumentOffset + argumentStride, &indexedDraw, sizeof(indexedDraw));
+    memcpy(argumentData + indexDataOffset, indices, sizeof(indices));
+    memcpy(argumentData + countArgumentOffset, &count, sizeof(count));
+
     const nri::BufferUploadDesc argumentUpload = {argumentData, arguments, {nri::AccessBits::ARGUMENT_BUFFER | nri::AccessBits::INDEX_BUFFER, nri::StageBits::INDIRECT | nri::StageBits::INDEX_INPUT}};
     TEST_CHECK(context.helper.UploadData(*queue, nullptr, 0, &argumentUpload, 1));
+
     const float vertexData[][4] = {
         {99, 10, 10, 99}, // Buffer prefix, excluded by the bound offset.
         {99, 10, 10, 99},
@@ -263,10 +285,12 @@ bool Run(test::Context& context, const test::Settings& settings) {
     vertexDesc.usage = nri::BufferUsageBits::VERTEX;
     nri::Buffer* vertices = nullptr;
     TEST_CHECK(context.CreateBuffer(vertexDesc, nri::MemoryLocation::HOST_UPLOAD, vertices));
+
     void* vertexMapping = context.core.MapBuffer(*vertices, 0, vertexDesc.size);
     TEST_CHECK(vertexMapping != nullptr);
     memcpy(vertexMapping, vertexData, sizeof(vertexData));
     context.core.UnmapBuffer(*vertices);
+
     TEST_CHECK(context.CreateCommandObjects(*queue, commandAllocator, commandBuffer));
     TEST_CHECK(context.core.BeginCommandBuffer(*commandBuffer, nullptr));
 
@@ -275,6 +299,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
     textureBarriers[0].after = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::COLOR_ATTACHMENT, nri::StageBits::COLOR_ATTACHMENT};
     textureBarriers[0].mipNum = 1;
     textureBarriers[0].layerNum = 1;
+
     textureBarriers[1].texture = depthTexture;
     textureBarriers[1].after = {nri::AccessBits::DEPTH_STENCIL_ATTACHMENT, nri::Layout::DEPTH_STENCIL_ATTACHMENT, nri::StageBits::DEPTH_STENCIL_ATTACHMENT};
     textureBarriers[1].mipNum = 1;
@@ -289,20 +314,22 @@ bool Run(test::Context& context, const test::Settings& settings) {
     color.descriptor = colorAttachment;
     color.loadOp = nri::LoadOp::CLEAR;
     color.storeOp = nri::StoreOp::STORE;
+
     nri::AttachmentDesc depthStencil = {};
     depthStencil.descriptor = depthAttachment;
     depthStencil.clearValue.depthStencil = {1.0f, 0};
     depthStencil.loadOp = nri::LoadOp::CLEAR;
     depthStencil.storeOp = nri::StoreOp::STORE;
+
     nri::RenderingDesc renderingDesc = {};
     renderingDesc.colors = &color;
     renderingDesc.colorNum = 1;
     renderingDesc.depth = depthStencil;
     renderingDesc.stencil = depthStencil;
     context.core.CmdBeginRendering(*commandBuffer, renderingDesc);
-
     context.core.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::GRAPHICS, *pipelineLayout);
     context.core.CmdSetPipeline(*commandBuffer, *pipeline);
+
     const nri::Viewport viewport = {0.0f, 0.0f, 64.0f, 64.0f, 0.0f, 1.0f};
     const nri::Rect scissor = {0, 0, 64, 64};
     const nri::Color32f blendConstants = {0.25f, 0.5f, 0.75f, 1.0f};
@@ -310,39 +337,49 @@ bool Run(test::Context& context, const test::Settings& settings) {
     context.core.CmdSetScissors(*commandBuffer, &scissor, 1);
     context.core.CmdSetStencilReference(*commandBuffer, 1, 2);
     context.core.CmdSetBlendConstants(*commandBuffer, blendConstants);
+
     if (context.deviceDesc->features.depthBoundsTest)
         context.core.CmdSetDepthBounds(*commandBuffer, 0.0f, 1.0f);
+
     if (context.deviceDesc->features.dynamicDepthBias) {
         const nri::DepthBiasDesc depthBias = {1.0f, 0.0f, 1.0f};
         context.core.CmdSetDepthBias(*commandBuffer, depthBias);
     }
+
+    // Columns select pipelines; rows select direct, indexed, indirect and indexed-indirect draws.
     nri::Pipeline* drawPipelines[] = {pipeline, geometryPipeline, tessellationPipeline, combinedPipeline};
     for (uint32_t i = 0; i < 4; i++) {
         if (!drawPipelines[i])
             continue;
 
         context.core.CmdSetPipeline(*commandBuffer, *drawPipelines[i]);
+
         const nri::VertexBufferDesc vertexBuffer = {vertices, 16, context.deviceDesc->features.extendedDynamicState ? 16u : 0u};
         context.core.CmdSetVertexBuffers(*commandBuffer, 0, &vertexBuffer, 1);
-        context.core.CmdSetIndexBuffer(*commandBuffer, *arguments, 194, nri::IndexType::UINT16);
+        context.core.CmdSetIndexBuffer(*commandBuffer, *arguments, indexDataOffset + sizeof(uint16_t), nri::IndexType::UINT16);
+
         for (uint32_t mode = 0; mode < 4; mode++) {
             const nri::Viewport drawViewport = {float(i * 16), float(mode * 16), 16.0f, 16.0f, 0.0f, 1.0f};
             context.core.CmdSetViewports(*commandBuffer, &drawViewport, 1);
+
             if (mode == 0)
                 context.core.CmdDraw(*commandBuffer, draw);
             else if (mode == 1)
                 context.core.CmdDrawIndexed(*commandBuffer, indexedDraw);
             else if (mode == 2)
-                context.core.CmdDrawIndirect(*commandBuffer, *arguments, 16, 2, 32, nullptr, 0);
+                context.core.CmdDrawIndirect(*commandBuffer, *arguments, drawArgumentOffset, 2, argumentStride, nullptr, 0);
             else
-                context.core.CmdDrawIndexedIndirect(*commandBuffer, *arguments, 96, context.deviceDesc->features.drawIndirectCount ? 2 : 1, 32, context.deviceDesc->features.drawIndirectCount ? arguments : nullptr, 224);
+                context.core.CmdDrawIndexedIndirect(*commandBuffer, *arguments, indexedArgumentOffset, context.deviceDesc->features.drawIndirectCount ? 2 : 1, argumentStride, context.deviceDesc->features.drawIndirectCount ? arguments : nullptr, countArgumentOffset);
         }
     }
+
     context.core.CmdEndRendering(*commandBuffer);
+
     textureBarriers[0].before = textureBarriers[0].after;
     textureBarriers[0].after = {nri::AccessBits::COPY_SOURCE, nri::Layout::COPY_SOURCE, nri::StageBits::COPY};
     barrierDesc.textureNum = 1;
     context.core.CmdBarrier(*commandBuffer, barrierDesc);
+
     nri::TextureDataLayoutDesc readbackLayout = {};
     readbackLayout.rowPitch = 256;
     readbackLayout.slicePitch = 256 * 64;
@@ -365,13 +402,16 @@ bool Run(test::Context& context, const test::Settings& settings) {
 
         for (uint32_t mode = 0; mode < 4; mode++) {
             const uint8_t* center = pixels + (mode * 16 + 8) * 256 + (i * 16 + 8) * 4;
+
             // Fragment (0.8, 0.3, 0.1) multiplied by blend constants (0.25, 0.5, 0.75).
             const bool matches = abs(int(center[0]) - 51) <= 1 && abs(int(center[1]) - 38) <= 1 && abs(int(center[2]) - 19) <= 1 && center[3] == 255;
             printf("%s mode %u center: %u %u %u %u\n", names[i], mode, center[0], center[1], center[2], center[3]);
             passed &= test::Report(names[i], matches);
         }
     }
+
     passed &= pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 0 && pixels[3] == 0;
+
     context.core.UnmapBuffer(*readback);
 
     return test::Report("graphics vertex input", passed);

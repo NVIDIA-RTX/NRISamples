@@ -1,12 +1,15 @@
 // © 2026 NVIDIA Corporation
 
+// Submit draw, indexed draw and dispatch arguments from GPU buffers.
+// This checks command submission without reading back shader output.
+
 #include "TestShared.h"
 
-#include <array>
+#include <cstddef>
 
 namespace {
 
-bool Run(test::Context& context, const test::Settings& settings) {
+static inline bool Run(test::Context& context, const test::Settings& settings) {
     if (!context.Initialize(settings) || context.skipped)
         return context.skipped;
 
@@ -44,7 +47,6 @@ bool Run(test::Context& context, const test::Settings& settings) {
     graphicsPipelineDesc.outputMerger.colorNum = 1;
     graphicsPipelineDesc.shaders = graphicsShaders;
     graphicsPipelineDesc.shaderNum = 2;
-
     nri::Pipeline* graphicsPipeline = nullptr;
     TEST_CHECK(context.core.CreateGraphicsPipeline(*context.device, graphicsPipelineDesc, graphicsPipeline));
     context.Track(graphicsPipeline);
@@ -76,13 +78,17 @@ bool Run(test::Context& context, const test::Settings& settings) {
     TEST_CHECK(context.core.CreateTextureView(textureViewDesc, colorAttachment));
     context.Track(colorAttachment);
 
+    // Keep each argument type in its own slot; command offsets follow the structure layout.
+    constexpr uint32_t argumentSlotSize = 64;
+
     struct Arguments {
         nri::DrawDesc draw;
-        uint8_t padding0[64 - sizeof(nri::DrawDesc)];
+        uint8_t padding0[argumentSlotSize - sizeof(nri::DrawDesc)];
         nri::DrawIndexedDesc drawIndexed;
-        uint8_t padding1[64 - sizeof(nri::DrawIndexedDesc)];
+        uint8_t padding1[argumentSlotSize - sizeof(nri::DrawIndexedDesc)];
         nri::DispatchDesc dispatch;
     } arguments = {};
+
     arguments.draw = {3, 1, 0, 0};
     arguments.drawIndexed = {3, 1, 0, 0, 0};
     arguments.dispatch = {1, 1, 1};
@@ -114,6 +120,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
         {indices, indexBuffer, {nri::AccessBits::INDEX_BUFFER, nri::StageBits::INDEX_INPUT}},
     };
     TEST_CHECK(context.helper.UploadData(*queue, nullptr, 0, uploads, 2));
+
     if (countBuffer) {
         const nri::BufferUploadDesc countUpload = {&indirectCount, countBuffer, {nri::AccessBits::ARGUMENT_BUFFER, nri::StageBits::INDIRECT}};
         TEST_CHECK(context.helper.UploadData(*queue, nullptr, 0, &countUpload, 1));
@@ -138,27 +145,28 @@ bool Run(test::Context& context, const test::Settings& settings) {
     attachmentDesc.descriptor = colorAttachment;
     attachmentDesc.loadOp = nri::LoadOp::CLEAR;
     attachmentDesc.storeOp = nri::StoreOp::STORE;
+
     nri::RenderingDesc renderingDesc = {};
     renderingDesc.colors = &attachmentDesc;
     renderingDesc.colorNum = 1;
     context.core.CmdBeginRendering(*commandBuffer, renderingDesc);
-
     context.core.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::GRAPHICS, *graphicsLayout);
     context.core.CmdSetPipeline(*commandBuffer, *graphicsPipeline);
+
     const nri::Viewport viewport = {0.0f, 0.0f, 32.0f, 32.0f, 0.0f, 1.0f};
     const nri::Rect scissor = {0, 0, 32, 32};
     context.core.CmdSetViewports(*commandBuffer, &viewport, 1);
     context.core.CmdSetScissors(*commandBuffer, &scissor, 1);
     context.core.CmdSetIndexBuffer(*commandBuffer, *indexBuffer, 0, nri::IndexType::UINT16);
-    context.core.CmdDrawIndirect(*commandBuffer, *argumentBuffer, 0, 1, sizeof(nri::DrawDesc), nullptr, 0);
-    context.core.CmdDrawIndexedIndirect(*commandBuffer, *argumentBuffer, 64, 1, sizeof(nri::DrawIndexedDesc), nullptr, 0);
+    context.core.CmdDrawIndirect(*commandBuffer, *argumentBuffer, offsetof(Arguments, draw), 1, sizeof(nri::DrawDesc), nullptr, 0);
+    context.core.CmdDrawIndexedIndirect(*commandBuffer, *argumentBuffer, offsetof(Arguments, drawIndexed), 1, sizeof(nri::DrawIndexedDesc), nullptr, 0);
     if (context.deviceDesc->features.drawIndirectCount)
-        context.core.CmdDrawIndexedIndirect(*commandBuffer, *argumentBuffer, 64, 1, sizeof(nri::DrawIndexedDesc), countBuffer, 0);
+        context.core.CmdDrawIndexedIndirect(*commandBuffer, *argumentBuffer, offsetof(Arguments, drawIndexed), 1, sizeof(nri::DrawIndexedDesc), countBuffer, 0);
     context.core.CmdEndRendering(*commandBuffer);
 
     context.core.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::COMPUTE, *computeLayout);
     context.core.CmdSetPipeline(*commandBuffer, *computePipeline);
-    context.core.CmdDispatchIndirect(*commandBuffer, *argumentBuffer, 128);
+    context.core.CmdDispatchIndirect(*commandBuffer, *argumentBuffer, offsetof(Arguments, dispatch));
 
     TEST_CHECK(context.SubmitAndWait(*queue, *commandBuffer));
 

@@ -1,12 +1,14 @@
 // © 2026 NVIDIA Corporation
 
+// Submit direct and indirect mesh draws; this checks API coverage without pixel readback.
+
 #include "TestShared.h"
 
 #include "Extensions/NRIMeshShader.h"
 
 namespace {
 
-bool Run(test::Context& context, const test::Settings& settings) {
+static inline bool Run(test::Context& context, const test::Settings& settings) {
     if (!context.Initialize(settings) || context.skipped)
         return context.skipped;
 
@@ -44,7 +46,6 @@ bool Run(test::Context& context, const test::Settings& settings) {
     graphicsPipelineDesc.outputMerger.colorNum = 1;
     graphicsPipelineDesc.shaders = shaders;
     graphicsPipelineDesc.shaderNum = 2;
-
     nri::Pipeline* pipeline = nullptr;
     TEST_CHECK(context.core.CreateGraphicsPipeline(*context.device, graphicsPipelineDesc, pipeline));
     context.Track(pipeline);
@@ -98,12 +99,14 @@ bool Run(test::Context& context, const test::Settings& settings) {
     attachmentDesc.descriptor = colorAttachment;
     attachmentDesc.loadOp = nri::LoadOp::CLEAR;
     attachmentDesc.storeOp = nri::StoreOp::STORE;
+
     nri::RenderingDesc renderingDesc = {};
     renderingDesc.colors = &attachmentDesc;
     renderingDesc.colorNum = 1;
     context.core.CmdBeginRendering(*commandBuffer, renderingDesc);
     context.core.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::GRAPHICS, *pipelineLayout);
     context.core.CmdSetPipeline(*commandBuffer, *pipeline);
+
     const nri::Viewport viewport = {0.0f, 0.0f, 32.0f, 32.0f, 0.0f, 1.0f};
     const nri::Rect scissor = {0, 0, 32, 32};
     context.core.CmdSetViewports(*commandBuffer, &viewport, 1);
@@ -111,6 +114,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
     mesh.CmdDrawMeshTasks(*commandBuffer, arguments);
     mesh.CmdDrawMeshTasksIndirect(*commandBuffer, *argumentBuffer, 0, 1, sizeof(arguments), nullptr, 0);
     context.core.CmdEndRendering(*commandBuffer);
+
     TEST_CHECK(context.SubmitAndWait(*queue, *commandBuffer));
 
     return test::Report("mesh shader direct and indirect draws", true);

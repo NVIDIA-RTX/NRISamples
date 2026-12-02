@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Render a scene with material descriptor sets, shading-rate controls, and pipeline statistics.
+
 #include "NRI.hlsl"
 #include "NRIFramework.h"
 
@@ -28,8 +30,7 @@ struct QueuedFrame {
 
 class Sample : public SampleBase {
 public:
-    Sample() {
-    }
+    Sample() = default;
 
     ~Sample();
 
@@ -80,20 +81,20 @@ Sample::~Sample() {
             NRI.DestroyDescriptor(swapChainTexture.colorAttachment);
         }
 
-        for (size_t i = 0; i < m_Descriptors.size(); i++)
-            NRI.DestroyDescriptor(m_Descriptors[i]);
+        for (nri::Descriptor* descriptor : m_Descriptors)
+            NRI.DestroyDescriptor(descriptor);
 
-        for (size_t i = 0; i < m_Textures.size(); i++)
-            NRI.DestroyTexture(m_Textures[i]);
+        for (nri::Texture* texture : m_Textures)
+            NRI.DestroyTexture(texture);
 
-        for (size_t i = 0; i < m_Buffers.size(); i++)
-            NRI.DestroyBuffer(m_Buffers[i]);
+        for (nri::Buffer* buffer : m_Buffers)
+            NRI.DestroyBuffer(buffer);
 
-        for (size_t i = 0; i < m_MemoryAllocations.size(); i++)
-            NRI.FreeMemory(m_MemoryAllocations[i]);
+        for (nri::Memory* memory : m_MemoryAllocations)
+            NRI.FreeMemory(memory);
 
-        for (size_t i = 0; i < m_Pipelines.size(); i++)
-            NRI.DestroyPipeline(m_Pipelines[i]);
+        for (nri::Pipeline* pipeline : m_Pipelines)
+            NRI.DestroyPipeline(pipeline);
 
         NRI.DestroyQueryPool(m_QueryPool);
         NRI.DestroyPipelineLayout(m_PipelineLayout);
@@ -199,7 +200,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         pipelineLayoutDesc.descriptorSetNum = helper::GetCountOf(descriptorSetDescs);
         pipelineLayoutDesc.descriptorSets = descriptorSetDescs;
         pipelineLayoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
-
         NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
     }
 
@@ -345,7 +345,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         textureDesc.width = (uint16_t)GetOutputResolution().x;
         textureDesc.height = (uint16_t)GetOutputResolution().y;
         textureDesc.mipNum = 1;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, textureDesc, depthTexture));
         m_Textures.push_back(depthTexture);
     }
@@ -366,11 +365,10 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         textureDesc.width = (uint16_t)shadingRateTexWidth;
         textureDesc.height = (uint16_t)shadingRateTexHeight;
         textureDesc.mipNum = 1;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, textureDesc, shadingRateTexture));
         m_Textures.push_back(shadingRateTexture);
 
-        // Fill with some values
+        // Use 1x1 shading on the left half and 4x4 shading on the right half.
         shadingRateData = (uint8_t*)malloc(shadingRateTexWidth * shadingRateTexHeight);
 
         uint8_t* p = shadingRateData;
@@ -479,7 +477,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
         { // Depth buffer
             nri::TextureViewDesc textureViewDesc = {depthTexture, nri::TextureView::DEPTH_STENCIL_ATTACHMENT, m_DepthFormat};
-
             NRI_ABORT_ON_FAILURE(NRI.CreateTextureView(textureViewDesc, m_DepthAttachment));
             m_Descriptors.push_back(m_DepthAttachment);
         }
@@ -487,7 +484,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         // Shading rate attachment
         if (shadingRateTexture) {
             nri::TextureViewDesc textureViewDesc = {shadingRateTexture, nri::TextureView::SHADING_RATE_ATTACHMENT, nri::Format::R8_UINT};
-
             NRI_ABORT_ON_FAILURE(NRI.CreateTextureView(textureViewDesc, m_ShadingRateAttachment));
             m_Descriptors.push_back(m_ShadingRateAttachment);
         }
@@ -522,7 +518,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         descriptorPoolDesc.textureMaxNum = materialNum * TEXTURES_PER_MATERIAL;
         descriptorPoolDesc.samplerMaxNum = GetQueuedFrameNum();
         descriptorPoolDesc.constantBufferMaxNum = GetQueuedFrameNum();
-
         NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 
@@ -625,7 +620,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         nri::QueryPoolDesc queryPoolDesc = {};
         queryPoolDesc.queryType = nri::QueryType::PIPELINE_STATISTICS;
         queryPoolDesc.capacity = GetQueuedFrameNum();
-
         NRI_ABORT_ON_FAILURE(NRI.CreateQueryPool(*m_Device, queryPoolDesc, m_QueryPool));
     }
 
@@ -727,10 +721,9 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::BarrierDesc barrierDesc = {};
         barrierDesc.textureNum = 1;
         barrierDesc.textures = &textureBarriers;
-
         NRI.CmdBarrier(commandBuffer, barrierDesc);
 
-        // Test PSL // TODO: D3D11 gets DEVICE_REMOVED if VRS is used with PSL...
+        // Programmable sample locations: combining them with VRS can remove the D3D11 device.
         if (deviceDesc.tiers.sampleLocations >= 2 && deviceDesc.graphicsAPI != nri::GraphicsAPI::D3D11) {
             static const nri::SampleLocation samplePos[4] = {
                 {-6, -2},
@@ -742,7 +735,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             NRI.CmdSetSampleLocations(commandBuffer, samplePos + (frameIndex % 4), 1, 1);
         }
 
-        // Test VRS (per pipeline)
+        // Set the shading rate and combine per-primitive and attachment rates when supported.
         if (deviceDesc.tiers.shadingRate) {
             nri::ShadingRateDesc shadingRateDesc = {};
             if (deviceDesc.tiers.shadingRate >= 2) {
@@ -751,7 +744,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 shadingRateDesc.attachmentCombiner = nri::ShadingRateCombiner::REPLACE;
             } else
                 shadingRateDesc.shadingRate = nri::ShadingRate::FRAGMENT_SIZE_2X2;
-
             NRI.CmdSetShadingRate(commandBuffer, shadingRateDesc);
         }
 
@@ -772,15 +764,14 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
             if (deviceDesc.tiers.shadingRate >= 2)
                 renderingDesc.shadingRate = m_ShadingRateAttachment;
-
             NRI.CmdBeginRendering(commandBuffer, renderingDesc);
             {
                 nri::ClearAttachmentDesc clearDescs[2] = {};
                 clearDescs[0].planes = nri::PlaneBits::COLOR;
                 clearDescs[0].value.color.f = {0.0f, 0.63f, 1.0f};
+
                 clearDescs[1].planes = nri::PlaneBits::DEPTH;
                 clearDescs[1].value.depthStencil.depth = CLEAR_DEPTH;
-
                 NRI.CmdClearAttachments(commandBuffer, clearDescs, helper::GetCountOf(clearDescs), nullptr, 0);
 
                 const nri::Viewport viewport = {0.0f, 0.0f, (float)windowWidth, (float)windowHeight, 0.0f, 1.0f};
@@ -823,6 +814,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         // End query
         if (m_QueryPool) {
             NRI.CmdEndQuery(commandBuffer, *m_QueryPool, queuedFrameIndex);
+
             if (frameIndex >= GetQueuedFrameNum())
                 NRI.CmdCopyQueries(commandBuffer, *m_QueryPool, nextQueuedFrameIndex, 1, *m_Buffers[READBACK_BUFFER], 0);
         }
@@ -833,7 +825,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             shadingRateDesc.shadingRate = nri::ShadingRate::FRAGMENT_SIZE_1X1;
             shadingRateDesc.primitiveCombiner = nri::ShadingRateCombiner::KEEP;
             shadingRateDesc.attachmentCombiner = nri::ShadingRateCombiner::KEEP;
-
             NRI.CmdSetShadingRate(commandBuffer, shadingRateDesc);
         }
 
@@ -856,7 +847,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         textureBarriers.before = textureBarriers.after;
         textureBarriers.after = {nri::AccessBits::NONE, nri::Layout::PRESENT, nri::StageBits::NONE};
-
         NRI.CmdBarrier(commandBuffer, barrierDesc);
     }
     NRI.EndCommandBuffer(commandBuffer);
@@ -876,7 +866,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         queueSubmitDesc.commandBufferNum = 1;
         queueSubmitDesc.signalFences = &renderingFinishedFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 
@@ -893,7 +882,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::QueueSubmitDesc queueSubmitDesc = {};
         queueSubmitDesc.signalFences = &signalFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 }

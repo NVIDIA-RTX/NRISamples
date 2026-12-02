@@ -14,9 +14,7 @@ outputVS main
 )
 {
     outputVS output;
-
     output.position.zw = float2( 0.0, 1.0 );
-
     if( vertexID == 0 )
         output.position.xy = float2( -1, -1 );
     else if( vertexID == 1 )

@@ -2,6 +2,7 @@
 
 #include "NRI.hlsl"
 
+// LowLatency.cpp uses an 8-byte structured-buffer stride for this synthetic GPU workload.
 struct WorkloadData
 {
     float value;

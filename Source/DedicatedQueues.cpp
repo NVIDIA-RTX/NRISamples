@@ -1,5 +1,7 @@
 // © 2026 NVIDIA Corporation
 
+// Move data between copy and graphics queues, then verify readback and copy-queue timestamps.
+
 #include "TestShared.h"
 
 #include <array>
@@ -39,6 +41,7 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
     nri::Buffer* uploadBuffer = nullptr;
     nri::Buffer* readbackBuffer = nullptr;
     TEST_CHECK(context.CreateBuffer(bufferDesc, nri::MemoryLocation::HOST_UPLOAD, uploadBuffer));
+
     bufferDesc.size = uint64_t(dataLayout.slicePitch) * 3;
     TEST_CHECK(context.CreateBuffer(bufferDesc, nri::MemoryLocation::HOST_READBACK, readbackBuffer));
 
@@ -100,6 +103,7 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
     const nri::AccessLayoutStage copySrc = {nri::AccessBits::COPY_SOURCE, nri::Layout::COPY_SOURCE, nri::StageBits::COPY};
     const nri::AccessLayoutStage shaderRead = {nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::FRAGMENT_SHADER};
     const nri::AccessLayoutStage firstHandoff = sharingMode == nri::SharingMode::EXCLUSIVE ? copyDst : copySrc;
+
     nri::Fence* fence = nullptr;
     TEST_CHECK(context.core.CreateFence(*context.device, {}, fence));
     context.Track(fence);
@@ -107,6 +111,7 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
     // COPY first use and COPY_DESTINATION hand-off to GRAPHICS.
     barrier(0, undefined, copyDst);
     context.core.CmdUploadBufferToTexture(*commands[0], *texture, region, *uploadBuffer, dataLayout);
+
     // Concurrent images transition on the source queue; the destination does not repeat the transition.
     barrier(0, copyDst, firstHandoff, &copyQueue, &graphicsQueue);
     TEST_CHECK(SubmitTextureCommands(context, copyQueue, *commands[0], *fence, 1));
@@ -123,6 +128,7 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
 
     // GRAPHICS -> COPY with COPY_DESTINATION, followed by a native copy-queue access transition.
     barrier(2, copyDst, copyDst, &graphicsQueue, &copyQueue);
+
     dataLayout.offset = dataLayout.slicePitch;
     context.core.CmdUploadBufferToTexture(*commands[2], *texture, region, *uploadBuffer, dataLayout);
     barrier(2, copyDst, copySrc);
@@ -139,14 +145,17 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
 
     // GRAPHICS -> COPY with COPY_SOURCE, followed by readback on COPY.
     barrier(4, copySrc, copySrc, &graphicsQueue, &copyQueue);
+
     dataLayout.offset = uint64_t(dataLayout.slicePitch) * 2;
     context.core.CmdReadbackTextureToBuffer(*commands[4], *readbackBuffer, dataLayout, *texture, region);
     TEST_CHECK(SubmitTextureCommands(context, copyQueue, *commands[4], *fence, 5));
+
     context.core.Wait(*fence, 5);
     TEST_CHECK(context.core.GetFenceValue(*fence) >= 5);
 
     const uint8_t* readbackData = (const uint8_t*)context.core.MapBuffer(*readbackBuffer, 0, nri::WHOLE_SIZE);
     TEST_CHECK(readbackData);
+
     bool passed = true;
     for (uint32_t slot = 0; slot < 3; slot++) {
         for (uint32_t y = 0; y < height; y++) {
@@ -157,12 +166,13 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
             }
         }
     }
+
     context.core.UnmapBuffer(*readbackBuffer);
 
     return test::Report(sharingMode == nri::SharingMode::EXCLUSIVE ? "exclusive texture copy-queue hand-offs" : "concurrent texture copy-queue hand-offs", passed);
 }
 
-bool Run(test::Context& context, const test::Settings& settings) {
+static inline bool Run(test::Context& context, const test::Settings& settings) {
     const nri::QueueFamilyDesc queueFamilies[] = {
         {nullptr, 1, nri::QueueType::GRAPHICS},
         {nullptr, 1, nri::QueueType::COPY},
@@ -183,7 +193,6 @@ bool Run(test::Context& context, const test::Settings& settings) {
 
     nri::BufferDesc bufferDesc = {};
     bufferDesc.size = dataSize;
-
     nri::Buffer* uploadBuffer = nullptr;
     nri::Buffer* deviceBuffer = nullptr;
     nri::Buffer* readbackBuffer = nullptr;
@@ -210,6 +219,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
     barrierDesc.buffers = &bufferBarrier;
     barrierDesc.bufferNum = 1;
     context.core.CmdBarrier(*copyCommandBuffer, barrierDesc);
+
     context.core.CmdCopyBuffer(*copyCommandBuffer, *readbackBuffer, 0, *deviceBuffer, 0, dataSize);
 
     nri::QueryPool* timestampQueryPool = nullptr;
@@ -217,7 +227,6 @@ bool Run(test::Context& context, const test::Settings& settings) {
         nri::QueryPoolDesc queryPoolDesc = {nri::QueryType::TIMESTAMP_COPY_QUEUE, 1};
         TEST_CHECK(context.core.CreateQueryPool(*context.device, queryPoolDesc, timestampQueryPool));
         context.Track(timestampQueryPool);
-
         context.core.ResetQueries(*timestampQueryPool, 0, 1);
         context.core.CmdEndQuery(*copyCommandBuffer, *timestampQueryPool, 0);
     } else
@@ -267,6 +276,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
         bool timestampPassed = timestampData && *timestampData != 0;
         if (timestampData)
             context.core.UnmapBuffer(*timestampReadbackBuffer);
+
         passed &= test::Report("copy queue timestamp", timestampPassed);
     }
 
@@ -283,4 +293,3 @@ bool Run(test::Context& context, const test::Settings& settings) {
 int main(int argc, char** argv) {
     return test::RunSample(argc, argv, Run);
 }
-

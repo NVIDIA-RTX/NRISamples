@@ -1,10 +1,13 @@
 // © 2026 NVIDIA Corporation
 
+// Exercise descriptor copying, pool changes, updates after binding and pool reuse.
+// These are API coverage checks; no shader consumes the descriptors.
+
 #include "TestShared.h"
 
 namespace {
 
-bool Run(test::Context& context, const test::Settings& settings) {
+static inline bool Run(test::Context& context, const test::Settings& settings) {
     if (!context.Initialize(settings) || context.skipped)
         return context.skipped;
 
@@ -20,7 +23,6 @@ bool Run(test::Context& context, const test::Settings& settings) {
         textureDesc.width = 1;
         textureDesc.height = 1;
         textureDesc.mipNum = 1;
-
         nri::Texture* texture = nullptr;
         TEST_CHECK(context.CreateTexture(textureDesc, nri::MemoryLocation::DEVICE, texture));
 
@@ -74,12 +76,12 @@ bool Run(test::Context& context, const test::Settings& settings) {
 
     nri::PipelineLayoutDesc copyPipelineLayoutDesc = pipelineLayoutDesc;
     copyPipelineLayoutDesc.descriptorSets = &copySetDesc;
-
-    nri::PipelineLayout* pipelineLayouts[2] = {};
-    TEST_CHECK(context.core.CreatePipelineLayout(*context.device, copyPipelineLayoutDesc, pipelineLayouts[0]));
-    TEST_CHECK(context.core.CreatePipelineLayout(*context.device, pipelineLayoutDesc, pipelineLayouts[1]));
-    context.Track(pipelineLayouts[0]);
-    context.Track(pipelineLayouts[1]);
+    nri::PipelineLayout* copyPipelineLayout = nullptr;
+    nri::PipelineLayout* updateAfterSetPipelineLayout = nullptr;
+    TEST_CHECK(context.core.CreatePipelineLayout(*context.device, copyPipelineLayoutDesc, copyPipelineLayout));
+    TEST_CHECK(context.core.CreatePipelineLayout(*context.device, pipelineLayoutDesc, updateAfterSetPipelineLayout));
+    context.Track(copyPipelineLayout);
+    context.Track(updateAfterSetPipelineLayout);
 
     nri::DescriptorPoolDesc copySourcePoolDesc = {};
     copySourcePoolDesc.descriptorSetMaxNum = 2;
@@ -91,28 +93,31 @@ bool Run(test::Context& context, const test::Settings& settings) {
 
     nri::DescriptorPoolDesc updateAfterSetPoolDesc = poolDesc;
     updateAfterSetPoolDesc.flags = nri::DescriptorPoolBits::ALLOW_UPDATE_AFTER_SET;
+    nri::DescriptorPool* copySourcePool = nullptr;
+    nri::DescriptorPool* pool = nullptr;
+    nri::DescriptorPool* updateAfterSetPool = nullptr;
+    TEST_CHECK(context.core.CreateDescriptorPool(*context.device, copySourcePoolDesc, copySourcePool));
+    TEST_CHECK(context.core.CreateDescriptorPool(*context.device, poolDesc, pool));
+    TEST_CHECK(context.core.CreateDescriptorPool(*context.device, updateAfterSetPoolDesc, updateAfterSetPool));
+    context.Track(copySourcePool);
+    context.Track(pool);
+    context.Track(updateAfterSetPool);
 
-    nri::DescriptorPool* pools[3] = {};
-    TEST_CHECK(context.core.CreateDescriptorPool(*context.device, copySourcePoolDesc, pools[0]));
-    TEST_CHECK(context.core.CreateDescriptorPool(*context.device, poolDesc, pools[1]));
-    TEST_CHECK(context.core.CreateDescriptorPool(*context.device, updateAfterSetPoolDesc, pools[2]));
-    for (nri::DescriptorPool* pool : pools)
-        context.Track(pool);
-
-    nri::DescriptorSet* sets[2] = {};
-    TEST_CHECK(context.core.AllocateDescriptorSets(*pools[0], *pipelineLayouts[0], 0, &sets[0], 1, 0));
-    TEST_CHECK(context.core.AllocateDescriptorSets(*pools[1], *pipelineLayouts[0], 0, &sets[1], 1, 0));
+    nri::DescriptorSet* sourceSet = nullptr;
+    nri::DescriptorSet* destinationSet = nullptr;
+    TEST_CHECK(context.core.AllocateDescriptorSets(*copySourcePool, *copyPipelineLayout, 0, &sourceSet, 1, 0));
+    TEST_CHECK(context.core.AllocateDescriptorSets(*pool, *copyPipelineLayout, 0, &destinationSet, 1, 0));
 
     nri::DescriptorSet* updateAfterSet = nullptr;
-    TEST_CHECK(context.core.AllocateDescriptorSets(*pools[2], *pipelineLayouts[1], 0, &updateAfterSet, 1, 0));
+    TEST_CHECK(context.core.AllocateDescriptorSets(*updateAfterSetPool, *updateAfterSetPipelineLayout, 0, &updateAfterSet, 1, 0));
 
     // Initialize and copy descriptor ranges
-    const nri::UpdateDescriptorRangeDesc updateDesc = {sets[0], 0, 0, views, 2};
+    const nri::UpdateDescriptorRangeDesc updateDesc = {sourceSet, 0, 0, views, 2};
     context.core.UpdateDescriptorRanges(&updateDesc, 1);
 
     nri::CopyDescriptorRangeDesc copyDesc = {};
-    copyDesc.dstDescriptorSet = sets[1];
-    copyDesc.srcDescriptorSet = sets[0];
+    copyDesc.dstDescriptorSet = destinationSet;
+    copyDesc.srcDescriptorSet = sourceSet;
     copyDesc.descriptorNum = 2;
     context.core.CopyDescriptorRanges(&copyDesc, 1);
 
@@ -123,25 +128,28 @@ bool Run(test::Context& context, const test::Settings& settings) {
     nri::CommandAllocator* commandAllocator = nullptr;
     nri::CommandBuffer* commandBuffer = nullptr;
     TEST_CHECK(context.CreateCommandObjects(*queue, commandAllocator, commandBuffer));
-    TEST_CHECK(context.core.BeginCommandBuffer(*commandBuffer, pools[1]));
+    TEST_CHECK(context.core.BeginCommandBuffer(*commandBuffer, pool));
+    context.core.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::COMPUTE, *copyPipelineLayout);
 
-    context.core.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::COMPUTE, *pipelineLayouts[0]);
-    nri::SetDescriptorSetDesc setDescriptorSetDesc = {0, sets[1], nri::BindPoint::COMPUTE};
+    nri::SetDescriptorSetDesc setDescriptorSetDesc = {0, destinationSet, nri::BindPoint::COMPUTE};
     context.core.CmdSetDescriptorSet(*commandBuffer, setDescriptorSetDesc);
 
-    context.core.CmdSetDescriptorPool(*commandBuffer, *pools[2]);
-    context.core.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::COMPUTE, *pipelineLayouts[1]);
+    context.core.CmdSetDescriptorPool(*commandBuffer, *updateAfterSetPool);
+    context.core.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::COMPUTE, *updateAfterSetPipelineLayout);
+
     setDescriptorSetDesc.descriptorSet = updateAfterSet;
     context.core.CmdSetDescriptorSet(*commandBuffer, setDescriptorSetDesc);
 
     const nri::UpdateDescriptorRangeDesc updateAfterSetDesc = {updateAfterSet, 0, 1, &views[2], 1};
     context.core.UpdateDescriptorRanges(&updateAfterSetDesc, 1);
+
     TEST_CHECK(context.SubmitAndWait(*queue, *commandBuffer));
 
     // Reset a descriptor pool and reuse its storage
-    context.core.ResetDescriptorPool(*pools[0]);
+    context.core.ResetDescriptorPool(*copySourcePool);
     nri::DescriptorSet* recycledSet = nullptr;
-    TEST_CHECK(context.core.AllocateDescriptorSets(*pools[0], *pipelineLayouts[0], 0, &recycledSet, 1, 0));
+    TEST_CHECK(context.core.AllocateDescriptorSets(*copySourcePool, *copyPipelineLayout, 0, &recycledSet, 1, 0));
+
     const nri::UpdateDescriptorRangeDesc recycledUpdate = {recycledSet, 0, 0, views, 2};
     context.core.UpdateDescriptorRanges(&recycledUpdate, 1);
 
@@ -156,6 +164,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
         nri::DescriptorRangeDesc fixedRangeDesc = variableRangeDesc;
         fixedRangeDesc.descriptorNum = 1;
         fixedRangeDesc.flags = nri::DescriptorRangeBits::NONE;
+
         variableRangeDesc.baseRegisterIndex = 1;
 
         const nri::DescriptorRangeDesc variableRangeDescs[] = {fixedRangeDesc, variableRangeDesc};
@@ -163,6 +172,7 @@ bool Run(test::Context& context, const test::Settings& settings) {
         nri::DescriptorSetDesc variableSetDescs[2] = {};
         variableSetDescs[0].ranges = variableRangeDescs;
         variableSetDescs[0].rangeNum = 2;
+
         variableSetDescs[1].ranges = &fixedRangeDesc;
         variableSetDescs[1].rangeNum = 1;
         variableSetDescs[1].registerSpace = 1;
@@ -171,7 +181,6 @@ bool Run(test::Context& context, const test::Settings& settings) {
         variablePipelineLayoutDesc.descriptorSets = variableSetDescs;
         variablePipelineLayoutDesc.descriptorSetNum = 2;
         variablePipelineLayoutDesc.shaderStages = nri::StageBits::COMPUTE_SHADER;
-
         nri::PipelineLayout* variablePipelineLayout = nullptr;
         TEST_CHECK(context.core.CreatePipelineLayout(*context.device, variablePipelineLayoutDesc, variablePipelineLayout));
         context.Track(variablePipelineLayout);
@@ -188,7 +197,6 @@ bool Run(test::Context& context, const test::Settings& settings) {
         nri::DescriptorPoolDesc variableDestinationPoolDesc = {};
         variableDestinationPoolDesc.descriptorSetMaxNum = 1;
         variableDestinationPoolDesc.constantBufferMaxNum = 2;
-
         nri::DescriptorPool* variableAllocationPool = nullptr;
         nri::DescriptorPool* variableSourcePool = nullptr;
         nri::DescriptorPool* variableDestinationPool = nullptr;
@@ -239,8 +247,10 @@ bool Run(test::Context& context, const test::Settings& settings) {
         context.core.ResetCommandAllocator(*commandAllocator);
         TEST_CHECK(context.core.BeginCommandBuffer(*commandBuffer, variableAllocationPool));
         context.core.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::COMPUTE, *variablePipelineLayout);
+
         const nri::SetDescriptorSetDesc variableSetDescriptorSetDesc = {0, variableAllocationSets[0], nri::BindPoint::COMPUTE};
         context.core.CmdSetDescriptorSet(*commandBuffer, variableSetDescriptorSetDesc);
+
         TEST_CHECK(context.SubmitAndWait(*queue, *commandBuffer));
     }
 

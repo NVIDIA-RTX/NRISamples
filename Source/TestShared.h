@@ -30,12 +30,13 @@ struct Settings {
     nri::GraphicsAPI graphicsAPI = nri::GraphicsAPI::VK;
 #endif
     uint32_t adapterIndex = 0;
+
     bool debugAPI = false;
     bool debugNRI = false;
     bool legacyBarriers = false;
 };
 
-inline Settings ParseSettings(int argc, char** argv) {
+static inline Settings ParseSettings(int argc, char** argv) {
     Settings settings;
 
     for (int i = 1; i < argc; i++) {
@@ -62,7 +63,7 @@ inline Settings ParseSettings(int argc, char** argv) {
     return settings;
 }
 
-inline bool Check(nri::Result result, const char* expression, const char* file, uint32_t line) {
+static inline bool Check(nri::Result result, const char* expression, const char* file, uint32_t line) {
     if (result == nri::Result::SUCCESS)
         return true;
 
@@ -71,7 +72,7 @@ inline bool Check(nri::Result result, const char* expression, const char* file, 
     return false;
 }
 
-inline bool Check(bool result, const char* expression, const char* file, uint32_t line) {
+static inline bool Check(bool result, const char* expression, const char* file, uint32_t line) {
     if (result)
         return true;
 
@@ -86,6 +87,9 @@ inline bool Check(bool result, const char* expression, const char* file, uint32_
             return false; \
     } while (0)
 
+// Owns tracked NRI objects until destruction, including on an early TEST_CHECK return.
+// CreateBuffer, CreateTexture, and CreateCommandObjects already register their objects;
+// use Track once for objects created directly through an NRI interface.
 class Context {
 public:
     ~Context() {
@@ -96,35 +100,48 @@ public:
 
         for (nri::Descriptor* descriptor : descriptors)
             core.DestroyDescriptor(descriptor);
+
         for (nri::Pipeline* pipeline : pipelines)
             core.DestroyPipeline(pipeline);
+
         for (nri::PipelineCache* pipelineCache : pipelineCaches)
             core.DestroyPipelineCache(pipelineCache);
+
         for (nri::PipelineLayout* pipelineLayout : pipelineLayouts)
             core.DestroyPipelineLayout(pipelineLayout);
+
         for (nri::DescriptorPool* descriptorPool : descriptorPools)
             core.DestroyDescriptorPool(descriptorPool);
+
         for (nri::QueryPool* queryPool : queryPools)
             core.DestroyQueryPool(queryPool);
+
         for (nri::CommandBuffer* commandBuffer : commandBuffers)
             core.DestroyCommandBuffer(commandBuffer);
+
         for (nri::CommandAllocator* commandAllocator : commandAllocators)
             core.DestroyCommandAllocator(commandAllocator);
+
         for (nri::Buffer* buffer : buffers)
             core.DestroyBuffer(buffer);
+
         for (nri::Texture* texture : textures)
             core.DestroyTexture(texture);
+
         for (nri::Fence* fence : fences)
             core.DestroyFence(fence);
+
         for (nri::Memory* memory : memories)
             core.FreeMemory(memory);
 
         nri::nriDestroyDevice(device);
     }
 
+    // A skip ends the sample successfully; RunSample translates the flag to NRIF_SKIP.
     bool Skip(const char* reason) {
         printf("SKIP  %s\n", reason);
         skipped = true;
+
         return true;
     }
 
@@ -159,8 +176,7 @@ public:
         deviceCreationDesc.enableGraphicsAPIValidation = settings.debugAPI;
         deviceCreationDesc.enableNRIValidation = settings.debugNRI;
         deviceCreationDesc.disableD3D12EnhancedBarriers = settings.legacyBarriers;
-        deviceCreationDesc.vkBindingOffsets = {0, 128, 32, 64};
-
+        deviceCreationDesc.vkBindingOffsets = {0, 128, 32, 64}; // Match the s/t/b/u shifts in CMakeLists.txt
         TEST_CHECK(nri::nriCreateDevice(deviceCreationDesc, device));
         TEST_CHECK(nri::nriGetInterface(*device, NRI_INTERFACE(nri::CoreInterface), &core));
         TEST_CHECK(nri::nriGetInterface(*device, NRI_INTERFACE(nri::HelperInterface), &helper));
@@ -180,6 +196,7 @@ public:
         return true;
     }
 
+    // These headless checks finish GPU work before reading results or reusing objects.
     bool SubmitAndWait(nri::Queue& queue, nri::CommandBuffer& commandBuffer) {
         TEST_CHECK(core.EndCommandBuffer(commandBuffer));
 
@@ -288,7 +305,7 @@ static inline int RunSample(int argc, char** argv, bool (*run)(Context&, const S
     return passed ? (context.skipped ? NRIF_SKIP : NRIF_OK) : NRIF_FAIL;
 }
 
-inline bool VerifyBytes(nri::CoreInterface& core, nri::Buffer& buffer, const void* expected, uint64_t size) {
+static inline bool VerifyBytes(nri::CoreInterface& core, nri::Buffer& buffer, const void* expected, uint64_t size) {
     const void* data = core.MapBuffer(buffer, 0, size);
     const bool passed = data && memcmp(data, expected, (size_t)size) == 0;
     core.UnmapBuffer(buffer);
@@ -296,7 +313,7 @@ inline bool VerifyBytes(nri::CoreInterface& core, nri::Buffer& buffer, const voi
     return passed;
 }
 
-inline bool Report(const char* name, bool passed) {
+static inline bool Report(const char* name, bool passed) {
     printf("%s  %s\n", passed ? "PASS" : "FAIL", name);
 
     return passed;

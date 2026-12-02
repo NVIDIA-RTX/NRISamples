@@ -20,7 +20,6 @@ struct outputVS
 float4 main( in outputVS input ) : SV_Target0
 {
     uint2 pixelPos = uint2( input.position.xy );
-
     float3 N = NRI_INPUT_ATTACHMENT_LOAD( g_Normals, pixelPos ).xyz;
     N = normalize( N * 2.0 - 1.0 );
 

@@ -56,6 +56,7 @@ float4 main( in BindlessAttributes input ) : SV_Target
     float3 albedo, Rf0;
     BRDF::ConvertBaseColorMetalnessToAlbedoRf0( diffuse.xyz, materialProps.z, albedo, Rf0 );
     float roughness = materialProps.y;
+
     const float3 sunDirection = normalize( float3( -0.8, -0.8, 1.0 ) );
     float3 L = ImportanceSampling::CorrectDirectionToInfiniteSource( N, sunDirection, V, tan( SUN_ANGULAR_SIZE ) );
     const float3 Clight = 80000.0;

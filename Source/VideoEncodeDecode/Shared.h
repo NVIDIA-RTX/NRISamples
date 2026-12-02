@@ -25,7 +25,8 @@ constexpr double ROUND_TRIP_INTERVAL_SEC = 1.0 / 60.0;
 constexpr uint64_t ENCODED_SLICE_OFFSET = 4096;
 constexpr uint64_t RESOLVED_METADATA_SIZE = 4096;
 constexpr uint32_t MAX_REFERENCE_NUM = 8;
-constexpr uint32_t MAX_DPB_SLOT_NUM = MAX_REFERENCE_NUM + 1; // references + one setup slot
+// The decoded picture buffer (DPB) retains references and reserves one slot for the picture being coded.
+constexpr uint32_t MAX_DPB_SLOT_NUM = MAX_REFERENCE_NUM + 1;
 
 enum PatternOperation : uint32_t {
     OP_GENERATE_PATTERN = 0,
@@ -79,19 +80,6 @@ struct QueuedFrame {
     nri::CommandBuffer* commandBuffer = nullptr;
 };
 
-struct PatternConstants {
-    uint32_t width = DEFAULT_VIDEO_WIDTH;
-    uint32_t height = DEFAULT_VIDEO_HEIGHT;
-    uint32_t yOffsetBytes = 0;
-    uint32_t yRowPitchBytes = 0;
-    uint32_t uvRowPitchBytes = 0;
-    uint32_t uvOffsetBytes = 0;
-    uint32_t operation = OP_GENERATE_PATTERN;
-    float time = 0.0f;
-    uint32_t _padding = 0;
-    uint32_t _padding1 = 0;
-};
-
 struct Nv12BufferLayout {
     uint32_t yRowPitchBytes = DEFAULT_VIDEO_WIDTH;
     uint32_t ySlicePitchBytes = DEFAULT_VIDEO_WIDTH * DEFAULT_VIDEO_HEIGHT;
@@ -115,19 +103,21 @@ struct VideoConfig {
     DecodeDpbMode decodeDpb = DecodeDpbMode::AUTO;
     bool av1FilmGrain = false; // AV1 decode session that applies film grain (the output is distinct from the DPB picture)
     DpbLayout dpbLayout = DpbLayout::AUTO;
-    bool encodeInputOutputOnly = true; // "VIDEO_OUTPUT_ONLY" encode source
-    bool h265ListsModification = true; // PPS lists_modification_present_flag
+    bool encodeInputOutputOnly = true;   // "VIDEO_OUTPUT_ONLY" encode source
+    bool h265ListsModification = true;   // PPS lists_modification_present_flag
     bool reverseDecodeReferences = true; // H.265: pass the decode references of every second picture in the opposite POC order, also without list modification
-    bool reverseReferences = true;     // H.265: pass the references of every second picture in the opposite POC order (the backend sorts them)
-    bool encodeFeedback = true;        // "CmdResolveVideoEncodeFeedback" + "GetVideoEncodeFeedback", otherwise the bitstream is scanned
+    bool reverseReferences = true;       // H.265: pass the references of every second picture in the opposite POC order (the backend sorts them)
+    bool encodeFeedback = true;          // "CmdResolveVideoEncodeFeedback" + "GetVideoEncodeFeedback", otherwise the bitstream is scanned
     Av1InfoMode av1Info = Av1InfoMode::AUTO;
-    bool h265DefaultParameters = false; // encode session parameters are created by the backend (decode and Annex-B headers mirror them)
+    bool h265DefaultParameters = false;    // encode session parameters are created by the backend (decode and Annex-B headers mirror them)
     bool decodePictureAtVideoSize = false; // decode pictures cover the video size (external streams) instead of the coded texture size
-    bool h264TransformBypass = false;   // SPS qpprime_y_zero_transform_bypass_flag (lossless with QP 0), not allowed by the High profile
-    uint32_t codedAlignment = 1;       // minimum alignment of the coded size, e.g. 16 (macroblocks) for drivers that code aligned pictures
+    bool h264TransformBypass = false;      // SPS qpprime_y_zero_transform_bypass_flag (lossless with QP 0), not allowed by the High profile
+    uint32_t codedAlignment = 1;           // minimum alignment of the coded size, e.g. 16 (macroblocks) for drivers that code aligned pictures
+
     uint8_t h264SpsId = 0;
     uint8_t h264PpsRefIdxL0DefaultActiveMinus1 = 0; // PPS num_ref_idx_l0_default_active_minus1
     uint8_t h264PpsId = 0;
+
     uint8_t h265VpsId = 0;
     uint8_t h265SpsId = 0;
     uint8_t h265PpsId = 0;
@@ -137,10 +127,13 @@ struct RateControlSetting {
     RateControlKind kind = RateControlKind::CQP;
     uint32_t bitrateKbps = 4000;
     uint32_t maxBitrateKbps = 0; // VBR peak, 0 = target
+
     uint32_t qpMin = 0;          // CBR/VBR QP range, 0 = backend default
     uint32_t qpMax = 0;
-    uint32_t maxFrameBits = 0;   // 0 = unlimited
-    uint32_t vbvMs = 0;          // virtual buffer size, 0 = backend default
+
+    uint32_t maxFrameBits = 0; // 0 = unlimited
+
+    uint32_t vbvMs = 0;        // virtual buffer size, 0 = backend default
     uint32_t vbvInitialMs = 0;
 };
 
@@ -158,6 +151,7 @@ struct VideoSize {
     uint32_t videoHeight = DEFAULT_VIDEO_HEIGHT;
     uint32_t codedWidth = DEFAULT_VIDEO_WIDTH;
     uint32_t codedHeight = DEFAULT_VIDEO_HEIGHT;
+
     uint32_t decodeBitstreamSizeAlignment = 256;
     uint32_t bitstreamOffsetAlignment = 1;
     uint32_t bitstreamSizeAlignment = 1;
@@ -177,13 +171,15 @@ struct VideoContext {
 struct CodecParameters {
     nri::VideoH264SequenceParameterSetDesc h264Sps = {};
     nri::VideoH264PictureParameterSetDesc h264Pps = {};
+
     nri::VideoH265VideoParameterSetDesc h265Vps = {};
     nri::VideoH265SequenceParameterSetDesc h265Sps = {};
     nri::VideoH265PictureParameterSetDesc h265Pps = {};
+
     nri::VideoAV1SequenceDesc av1Sequence = {};
 };
 
-// One coded picture in decode order
+// A retained picture used by a later frame plan
 struct PlanReference {
     uint32_t slot = 0;
     int32_t poc = 0;
@@ -194,6 +190,7 @@ struct PlanReference {
     uint8_t listIndex = 0; // H.264/H.265: 0 - List0 (past), 1 - List1 (future)
 };
 
+// One coded picture: codingIndex follows submission order; displayIndex follows presentation order.
 struct FramePlan {
     nri::VideoFrameType type = nri::VideoFrameType::IDR;
     uint32_t codingIndex = 0;
@@ -203,9 +200,11 @@ struct FramePlan {
     uint32_t idrPictureId = 0;
     uint32_t setupSlot = 0; // always allocated, a non-reference picture takes a free slot
     bool isReference = true;
-    bool isDisplay = true; // interactive: the last picture of a cycle
-    bool reverseReferenceOrder = false; // H.265 RPS order independence (references are passed in POC-unsorted order)
+    bool isDisplay = true;                    // interactive: the last picture of a cycle
+
+    bool reverseReferenceOrder = false;       // H.265 RPS order independence (references are passed in POC-unsorted order)
     bool reverseDecodeReferenceOrder = false; // the same for the decode only (encode lists are order dependent without "lists_modification_present_flag")
+
     uint8_t av1RefreshFrameFlags = 0xFF;
     uint8_t av1OrderHint = 0;
     uint32_t referenceNum = 0;
@@ -217,11 +216,13 @@ struct EncodedFrame {
     nri::VideoEncodeFeedback feedback = {};
     std::vector<uint8_t> headers; // Annex-B parameter sets, AV1: temporal delimiter + sequence header (key frames only)
     std::vector<uint8_t> payload;
+
     nri::VideoAV1EncodeDecodeInfo av1DecodeInfo = {};
     bool hasAv1DecodeInfo = false;
     bool feedbackResolved = false;
     bool av1MetadataUnsupported = false;
-    bool hasAv1SavedOrderHints = false;                         // external stream decode: "SavedOrderHints" of the DPB pictures (indexed by DPB slot) instead of zeros
+
+    bool hasAv1SavedOrderHints = false; // external stream decode: "SavedOrderHints" of the DPB pictures (indexed by DPB slot) instead of zeros
     uint8_t av1SavedOrderHints[MAX_DPB_SLOT_NUM][8] = {};
 };
 
@@ -235,6 +236,7 @@ struct PictureSlot {
     nri::Texture* texture = nullptr;
     nri::VideoPicture* picture = nullptr;
     uint32_t layer = 0;
+
     nri::AccessLayoutStage state = {nri::AccessBits::NONE, nri::Layout::GENERAL, nri::StageBits::NONE};         // source of the next barrier on the same queue
     nri::AccessLayoutStage consumerState = {nri::AccessBits::NONE, nri::Layout::GENERAL, nri::StageBits::NONE}; // source of a barrier on another queue
 };
@@ -465,22 +467,32 @@ inline CodecParameters MakeCodecParameters(nri::GraphicsAPI graphicsAPI, const V
     return params;
 }
 
+// Wait before releasing command objects so callers can immediately read back the results.
 template <typename Record>
-bool SubmitOneTime(nri::CoreInterface& core, nri::Queue& queue, Record&& record) {
+bool SubmitOneTime(nri::CoreInterface& core, nri::Queue& queue, nri::DescriptorPool* descriptorPool, Record&& record) {
     nri::CommandAllocator* allocator = nullptr;
     nri::CommandBuffer* commandBuffer = nullptr;
-    bool ok = core.CreateCommandAllocator(queue, allocator) == nri::Result::SUCCESS && allocator && core.CreateCommandBuffer(*allocator, commandBuffer) == nri::Result::SUCCESS && commandBuffer && core.BeginCommandBuffer(*commandBuffer, nullptr) == nri::Result::SUCCESS;
+    bool ok = core.CreateCommandAllocator(queue, allocator) == nri::Result::SUCCESS && allocator;
+    if (ok)
+        ok = core.CreateCommandBuffer(*allocator, commandBuffer) == nri::Result::SUCCESS && commandBuffer;
+    if (ok)
+        ok = core.BeginCommandBuffer(*commandBuffer, descriptorPool) == nri::Result::SUCCESS;
+
     if (ok) {
         std::forward<Record>(record)(*commandBuffer);
         ok = core.EndCommandBuffer(*commandBuffer) == nri::Result::SUCCESS;
     }
+
     if (ok) {
         const nri::CommandBuffer* commandBuffers[] = {commandBuffer};
         nri::QueueSubmitDesc submit = {};
         submit.commandBuffers = commandBuffers;
         submit.commandBufferNum = 1;
-        ok = core.QueueSubmit(queue, submit) == nri::Result::SUCCESS && core.QueueWaitIdle(&queue) == nri::Result::SUCCESS;
+        ok = core.QueueSubmit(queue, submit) == nri::Result::SUCCESS;
+        if (ok)
+            ok = core.QueueWaitIdle(&queue) == nri::Result::SUCCESS;
     }
+
     if (commandBuffer)
         core.DestroyCommandBuffer(commandBuffer);
     if (allocator)
@@ -489,26 +501,8 @@ bool SubmitOneTime(nri::CoreInterface& core, nri::Queue& queue, Record&& record)
 }
 
 template <typename Record>
-bool SubmitOneTime(nri::CoreInterface& core, nri::Queue& queue, nri::DescriptorPool* descriptorPool, Record&& record) {
-    nri::CommandAllocator* allocator = nullptr;
-    nri::CommandBuffer* commandBuffer = nullptr;
-    bool ok = core.CreateCommandAllocator(queue, allocator) == nri::Result::SUCCESS && allocator && core.CreateCommandBuffer(*allocator, commandBuffer) == nri::Result::SUCCESS && commandBuffer && core.BeginCommandBuffer(*commandBuffer, descriptorPool) == nri::Result::SUCCESS;
-    if (ok) {
-        std::forward<decltype(record)>(record)(*commandBuffer);
-        ok = core.EndCommandBuffer(*commandBuffer) == nri::Result::SUCCESS;
-    }
-    if (ok) {
-        const nri::CommandBuffer* commandBuffers[] = {commandBuffer};
-        nri::QueueSubmitDesc submit = {};
-        submit.commandBuffers = commandBuffers;
-        submit.commandBufferNum = 1;
-        ok = core.QueueSubmit(queue, submit) == nri::Result::SUCCESS && core.QueueWaitIdle(&queue) == nri::Result::SUCCESS;
-    }
-    if (commandBuffer)
-        core.DestroyCommandBuffer(commandBuffer);
-    if (allocator)
-        core.DestroyCommandAllocator(allocator);
-    return ok;
+bool SubmitOneTime(nri::CoreInterface& core, nri::Queue& queue, Record&& record) {
+    return SubmitOneTime(core, queue, nullptr, std::forward<Record>(record));
 }
 
 // "src" is in "srcState" before and after the copy
@@ -565,6 +559,7 @@ inline bool CopyNv12BufferToTexture(nri::CoreInterface& core, nri::Queue& queue,
         bufferBarrier.before = bufferBarrier.after;
         bufferBarrier.after = srcState;
         core.CmdBarrier(commandBuffer, barrierDesc);
+
         dst.state = textureBarrier.after;
         dst.consumerState = textureBarrier.after;
     });

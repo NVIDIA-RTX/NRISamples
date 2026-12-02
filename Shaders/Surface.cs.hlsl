@@ -4,6 +4,7 @@
 
 NRI_FORMAT("rgba8") NRI_RESOURCE(RWTexture2D<float4>, g_Result, u, 0, 0);
 
+// Deliberately heavy arithmetic makes the compute/graphics overlap visible in AsyncCompute.
 [numthreads( 16, 16, 1 )]
 void main( uint2 pixelID : SV_DispatchThreadId )
 {

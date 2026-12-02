@@ -1,5 +1,7 @@
 // © 2021 NVIDIA Corporation
 
+// Write a G-buffer attachment, then read it in a second draw within the same rendering scope.
+
 #include "NRIFramework.h"
 
 constexpr nri::Format GBUFFER_FORMAT = nri::Format::RGBA8_UNORM;
@@ -15,8 +17,7 @@ struct QueuedFrame {
 
 class Sample : public SampleBase {
 public:
-    Sample() {
-    }
+    Sample() = default;
 
     ~Sample();
 
@@ -210,7 +211,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         pipelineLayoutDesc.descriptorSetNum = 1;
         pipelineLayoutDesc.descriptorSets = &descriptorSetDesc;
         pipelineLayoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
-
         NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
     }
 
@@ -246,7 +246,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         graphicsPipelineDesc.outputMerger = outputMergerDesc;
         graphicsPipelineDesc.shaders = shaderStages;
         graphicsPipelineDesc.shaderNum = helper::GetCountOf(shaderStages);
-
         NRI_ABORT_ON_FAILURE(NRI.CreateGraphicsPipeline(*m_Device, graphicsPipelineDesc, m_GbufferFill));
 
         colorAttachmentDescs[0].colorWriteMask = nri::ColorWriteBits::RGBA;
@@ -273,9 +272,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
             textureDesc.width = materialTexture.GetWidth();
             textureDesc.height = materialTexture.GetHeight();
             textureDesc.mipNum = materialTexture.GetMipNum();
-
             NRI_ABORT_ON_FAILURE(NRI.CreatePlacedTexture(*m_Device, NriDeviceHeap, textureDesc, m_Material));
-
             NRI.SetDebugName(m_Material, "Material");
         }
 
@@ -286,9 +283,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
             textureDesc.format = GBUFFER_FORMAT;
             textureDesc.width = (nri::Dim_t)GetOutputResolution().x;
             textureDesc.height = (nri::Dim_t)GetOutputResolution().y;
-
             NRI_ABORT_ON_FAILURE(NRI.CreatePlacedTexture(*m_Device, NriDeviceHeap, textureDesc, m_Gbuffer));
-
             NRI.SetDebugName(m_Gbuffer, "Gbuffer");
         }
     }
@@ -322,7 +317,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         descriptorPoolDesc.descriptorSetMaxNum = 1;
         descriptorPoolDesc.textureMaxNum = 1;
         descriptorPoolDesc.inputAttachmentMaxNum = 1;
-
         NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 
@@ -332,7 +326,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         nri::UpdateDescriptorRangeDesc updates[2] = {};
         updates[0] = {m_DescriptorSet, 0, 0, &m_Material_ShaderResource, 1};
         updates[1] = {m_DescriptorSet, 1, 0, &m_Gbuffer_InputAttachment, 1};
-
         NRI.UpdateDescriptorRanges(updates, helper::GetCountOf(updates));
     }
 
@@ -345,7 +338,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         textureData.subresources = subresources.data();
         textureData.texture = m_Material;
         textureData.after = {nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE};
-
         NRI_ABORT_ON_FAILURE(NRI.UploadData(*m_GraphicsQueue, &textureData, 1, nullptr, 0));
     }
 
@@ -396,25 +388,20 @@ void Sample::RenderFrame(uint32_t frameIndex) {
     {
         { // Barriers
             nri::TextureBarrierDesc textureBarriers[2] = {};
-
             textureBarriers[0].texture = swapChainTexture.texture;
             textureBarriers[0].after = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::COLOR_ATTACHMENT};
 
             textureBarriers[1].texture = m_Gbuffer;
-            //if (frameIndex)
-            //    textureBarriers[1].before = {nri::AccessBits::INPUT_ATTACHMENT, nri::Layout::INPUT_ATTACHMENT};
             textureBarriers[1].after = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::INPUT_ATTACHMENT};
 
             nri::BarrierDesc barrierDesc = {};
             barrierDesc.textureNum = helper::GetCountOf(textureBarriers);
             barrierDesc.textures = textureBarriers;
-
             NRI.CmdBarrier(*commandBuffer, barrierDesc);
         }
 
         // Render passes
         nri::AttachmentDesc colorAttachmentDescs[2] = {};
-
         colorAttachmentDescs[0].descriptor = swapChainTexture.colorAttachment;
         colorAttachmentDescs[0].loadOp = nri::LoadOp::CLEAR;
 
@@ -424,7 +411,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::RenderingDesc renderingDesc = {};
         renderingDesc.colorNum = helper::GetCountOf(colorAttachmentDescs);
         renderingDesc.colors = colorAttachmentDescs;
-
         NRI.CmdBeginRendering(*commandBuffer, renderingDesc);
         {
             const nri::Viewport viewport = {0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f};
@@ -445,10 +431,11 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 helper::Annotation annotation(NRI, *commandBuffer, "Gbuffer fill");
 
                 NRI.CmdSetPipeline(*commandBuffer, *m_GbufferFill);
+
                 NRI.CmdDraw(*commandBuffer, {4, 1, 0, 0});
             }
 
-            { // Barrier
+            { // Make G-buffer writes visible to the input attachment read without changing layouts.
                 nri::TextureBarrierDesc textureBarrier = {};
                 textureBarrier.texture = m_Gbuffer;
                 textureBarrier.before = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::INPUT_ATTACHMENT, nri::StageBits::COLOR_ATTACHMENT};
@@ -457,7 +444,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 nri::BarrierDesc barrierDesc = {};
                 barrierDesc.textureNum = 1;
                 barrierDesc.textures = &textureBarrier;
-
                 NRI.CmdBarrier(*commandBuffer, barrierDesc);
             }
 
@@ -465,6 +451,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 helper::Annotation annotation(NRI, *commandBuffer, "Gbuffer use");
 
                 NRI.CmdSetPipeline(*commandBuffer, *m_GbufferUse);
+
                 NRI.CmdDraw(*commandBuffer, {4, 1, 0, 0});
             }
         }
@@ -472,7 +459,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         { // Barrier
             nri::TextureBarrierDesc textureBarrier = {};
-
             textureBarrier.texture = swapChainTexture.texture;
             textureBarrier.before = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::COLOR_ATTACHMENT};
             textureBarrier.after = {nri::AccessBits::NONE, nri::Layout::PRESENT, nri::StageBits::NONE};
@@ -480,7 +466,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             nri::BarrierDesc barrierDesc = {};
             barrierDesc.textureNum = 1;
             barrierDesc.textures = &textureBarrier;
-
             NRI.CmdBarrier(*commandBuffer, barrierDesc);
         }
     }
@@ -501,7 +486,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         queueSubmitDesc.commandBufferNum = 1;
         queueSubmitDesc.signalFences = &renderingFinishedFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 
@@ -518,7 +502,6 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         nri::QueueSubmitDesc queueSubmitDesc = {};
         queueSubmitDesc.signalFences = &signalFence;
         queueSubmitDesc.signalFenceNum = 1;
-
         NRI.QueueSubmit(*m_GraphicsQueue, queueSubmitDesc);
     }
 }

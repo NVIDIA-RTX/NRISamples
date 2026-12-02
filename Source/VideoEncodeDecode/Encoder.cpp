@@ -29,8 +29,10 @@ Encoder::~Encoder() {
             if (slot.picture)
                 video.DestroyVideoPicture(slot.picture);
         }
+
         if (m_Input.picture)
             video.DestroyVideoPicture(m_Input.picture);
+
         if (m_Parameters)
             video.DestroyVideoSessionParameters(m_Parameters);
         if (m_Session)
@@ -47,6 +49,7 @@ Encoder::~Encoder() {
         nri.DestroyBuffer(m_BitstreamBuffer);
     if (m_BitstreamHeaderUploadBuffer)
         nri.DestroyBuffer(m_BitstreamHeaderUploadBuffer);
+
     for (nri::Texture* texture : m_Textures)
         nri.DestroyTexture(texture);
 }
@@ -67,7 +70,6 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
     sessionDesc.width = m_Size.codedWidth;
     sessionDesc.height = m_Size.codedHeight;
     sessionDesc.maxReferenceNum = m_Config.referenceNum;
-
     if (video.GetVideoCapabilities(*m_Context.device, sessionDesc, m_Capabilities) != nri::Result::SUCCESS || m_Config.referenceNum > m_Capabilities.maxReferenceNum) {
         m_Status = std::string(GetCodecName(m_Config.codec)) + " encode with " + std::to_string(m_Config.referenceNum) + " reference(s) is unsupported";
         m_Unsupported = true;
@@ -75,6 +77,7 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
     }
 
     m_UseFeedback = m_Config.encodeFeedback && m_Capabilities.encodeFeedbackSupported;
+
     const bool useArray = m_Config.dpbLayout == DpbLayout::ARRAY || (m_Config.dpbLayout == DpbLayout::AUTO && m_Capabilities.dpbTextureArrayRequired);
     if (m_Capabilities.dpbTextureArrayRequired && !useArray) {
         m_Status = "The backend requires DPB texture arrays";
@@ -114,7 +117,6 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
     parametersDesc.h264Parameters = m_Config.codec == SampleCodec::H264 ? &h264Parameters : nullptr;
     parametersDesc.h265Parameters = (m_Config.codec == SampleCodec::H265 && !m_Config.h265DefaultParameters) ? &h265Parameters : nullptr;
     parametersDesc.av1Parameters = m_Config.codec == SampleCodec::AV1 ? &av1Parameters : nullptr;
-
     const nri::Result parametersResult = video.CreateVideoSessionParameters(*m_Context.device, parametersDesc, m_Parameters);
     if (parametersResult != nri::Result::SUCCESS) {
         m_Status = std::string("Failed to create ") + GetCodecName(m_Config.codec) + " encode parameters";
@@ -122,7 +124,7 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
         return false;
     }
 
-    // Source
+    // The input picture receives NV12 source data before each encode.
     nri::TextureDesc textureDesc = {};
     textureDesc.type = nri::TextureType::TEXTURE_2D;
     textureDesc.usage = nri::TextureUsageBits::VIDEO_ENCODE;
@@ -134,7 +136,6 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
     textureDesc.mipNum = 1;
     textureDesc.layerNum = 1;
     textureDesc.videoCodec = GetNriCodec(m_Config.codec);
-
     if (!CreatePictureSlots(nri, video, *m_Context.device, textureDesc, nri::VideoPictureUsage::ENCODE_INPUT, false, 1, "VideoEncodeInput", &m_Input, m_Textures)) {
         m_Status = "Failed to create NV12 encode source";
         return false;
@@ -305,6 +306,7 @@ bool Encoder::ResolveFeedback(nri::VideoEncodeFeedback& feedback, bool& feedback
                 barrierDesc.bufferNum = bufferBarrierNum;
                 nri.CmdBarrier(commandBuffer, barrierDesc);
                 m_Context.video->CmdResolveVideoEncodeFeedback(commandBuffer, *m_Session, *m_ResolvedMetadataBuffer, 0);
+
                 for (uint32_t i = 0; i < bufferBarrierNum; i++) {
                     bufferBarriers[i].before = bufferBarriers[i].after;
                     bufferBarriers[i].after = {};
@@ -330,6 +332,7 @@ bool Encoder::ResolveFeedback(nri::VideoEncodeFeedback& feedback, bool& feedback
                     barrierDesc.buffers = bufferBarriers;
                     barrierDesc.bufferNum = helper::GetCountOf(bufferBarriers);
                     nri.CmdBarrier(commandBuffer, barrierDesc);
+
                     nri.CmdCopyBuffer(commandBuffer, *m_ResolvedMetadataReadbackBuffer, 0, *m_ResolvedMetadataBuffer, 0, nri.GetBufferDesc(*m_ResolvedMetadataBuffer).size);
                     for (nri::BufferBarrierDesc& bufferBarrier : bufferBarriers) {
                         bufferBarrier.before = bufferBarrier.after;
@@ -426,14 +429,13 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
     NRIInterface& nri = *m_Context.nri;
     nri::VideoInterface& video = *m_Context.video;
     const FramePlan& plan = request.plan;
-    const bool isH26 = m_Config.codec != SampleCodec::AV1;
     const bool isKeyFrame = plan.type == nri::VideoFrameType::IDR;
     const uint32_t minQ = m_Config.codec == SampleCodec::AV1 ? 1 : 0;
 
     frame = {};
     frame.plan = plan;
 
-    // Source
+    // Copy the NV12 planes before the encode queue reads the picture
     if (!CopyNv12BufferToTexture(nri, *m_Context.graphicsQueue, *request.nv12Layout, *request.nv12Buffer, request.nv12BufferState, m_Input, request.nv12Width, request.nv12Height)) {
         m_Status = "Failed to upload NV12 source to video texture";
         return false;
@@ -510,13 +512,16 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
     av1TileLayout.miRowStarts = av1MiRowStarts;
     av1TileLayout.widthInSuperblocksMinus1 = av1WidthInSuperblocksMinus1;
     av1TileLayout.heightInSuperblocksMinus1 = av1HeightInSuperblocksMinus1;
+
     nri::VideoAV1LoopFilterDesc av1LoopFilter = {};
     av1LoopFilter.refDeltas[0] = 1;
     av1LoopFilter.refDeltas[4] = -1;
     av1LoopFilter.refDeltas[6] = -1;
     av1LoopFilter.refDeltas[7] = -1;
+
     nri::VideoAV1CdefDesc av1Cdef = {};
     nri::VideoAV1LoopRestorationDesc av1LoopRestoration = {};
+
     nri::VideoAV1GlobalMotionDesc av1GlobalMotion = {};
     for (auto& params : av1GlobalMotion.params) {
         params[2] = 1 << 16;
@@ -554,6 +559,7 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
     auto getQp = [&](uint32_t qp) {
         return (uint8_t)(request.quality.lossless ? (av1LosslessFallback ? 1 : 0) : std::max(qp, minQ));
     };
+
     nri::VideoEncodeRateControlDesc rateControlDesc = {};
     rateControlDesc.mode = rateControl.kind == RateControlKind::CBR ? nri::VideoEncodeRateControlMode::CBR : (rateControl.kind == RateControlKind::VBR ? nri::VideoEncodeRateControlMode::VBR : nri::VideoEncodeRateControlMode::CQP);
     rateControlDesc.qpI = getQp(request.quality.qpI);
@@ -605,11 +611,13 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
         statesOk = statesOk && video.GetVideoPictureState(*slot->picture, role, states[pictureNum]) == nri::Result::SUCCESS;
         pictures[pictureNum++] = slot;
     };
+
     addPicture(&m_Input, nri::VideoPictureRole::ENCODE_INPUT);
     if (reconstructed)
         addPicture(reconstructed, nri::VideoPictureRole::ENCODE_RECONSTRUCTED);
     for (uint32_t i = 0; i < plan.referenceNum; i++)
         addPicture(&m_Dpb[plan.references[i].slot], nri::VideoPictureRole::ENCODE_REFERENCE);
+
     if (!statesOk) {
         m_Status = "Failed to query video encode picture states";
         return false;
@@ -647,12 +655,14 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
                 bufferBarriers[i].before = bufferBarriers[i].after;
                 bufferBarriers[i].after = {};
             }
+
             uint32_t postTextureNum = 0;
             for (uint32_t i = 0; i < pictureNum; i++) {
                 if (!states[i].transitionOnVideoQueue)
                     continue;
                 textureBarriers[postTextureNum++] = MakePictureBarrier(*pictures[i], states[i].required, states[i].videoQueueAfter);
             }
+
             barrierDesc.textureNum = postTextureNum;
             nri.CmdBarrier(commandBuffer, barrierDesc);
         })) {
@@ -662,7 +672,7 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
     for (uint32_t i = 0; i < pictureNum; i++)
         ApplyVideoPictureState(*pictures[i], states[i]);
 
-    // Feedback
+    // Resolve hardware feedback, or infer the payload length from the zero-filled bitstream buffer
     if (m_UseFeedback) {
         if (!ResolveFeedback(frame.feedback, frame.feedbackResolved))
             return false;
@@ -677,13 +687,14 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
         return false;
     }
 
-    // Payload
+    // Copy only the encoded range, excluding the reserved header area
     const uint64_t payloadOffset = ENCODED_SLICE_OFFSET + frame.feedback.encodedBitstreamOffset;
     const uint64_t payloadSize = frame.feedback.encodedBitstreamWrittenBytes;
     if (payloadOffset > m_Size.bitstreamSize || payloadSize > m_Size.bitstreamSize - payloadOffset) {
         m_Status = "Encoded bitstream range exceeds the bitstream buffer";
         return false;
     }
+
     const uint8_t* payload = (const uint8_t*)nri.MapBuffer(*m_BitstreamBuffer, payloadOffset, payloadSize);
     if (!payload) {
         m_Status = "Failed to map the encode bitstream";
@@ -696,7 +707,6 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
         if (!BuildAv1DecodeInfo(frame, pictureDesc, av1PictureDesc, av1ReferenceNum ? av1References : nullptr, av1ReferenceNum))
             return false;
     }
-    (void)isH26;
 
     m_Status = std::string(GetCodecName(m_Config.codec)) + " encode complete";
     return true;
