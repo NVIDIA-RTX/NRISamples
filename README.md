@@ -63,6 +63,7 @@ Each headless example checks a different scope. Copy, streaming, and vertex-inpu
 - [Queries](Source/Queries.cpp) - timestamp, occlusion and calibrated timestamp testing
 - [RayTracingAdvanced](Source/RayTracingAdvanced.cpp) - builds an AABB acceleration structure, queries its compacted size, then exercises clone, compaction, and update
 - [RayTracingBoxes](Source/RayTracingBoxes.cpp) - traces many instances of a shared box BLAS through a TLAS
+- [RayTracingPipelineStages](Source/RayTracingPipelineStages.cpp) - exercises all ray tracing pipeline stages, recursion and indirect dispatch (and native Metal shaders on Metal)
 - [RayTracingTriangle](Source/RayTracingTriangle.cpp) - simple triangle rendering through ray tracing
 - [Readback](Source/Readback.cpp) - getting data from the GPU back to the CPU
 - [Resize](Source/Resize.cpp) - demonstrates window resize
