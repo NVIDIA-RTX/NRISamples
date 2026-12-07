@@ -50,6 +50,7 @@ Each headless example checks a different scope. Copy, streaming, and vertex-inpu
 - [DescriptorHeapIndexing](Source/DescriptorHeapIndexing.cpp) - HLSL dynamic resources through a directly indexed descriptor heap
 - [DescriptorManagement](Source/DescriptorManagement.cpp) - descriptor copying, pool switching, update-after-set and pool recycling testing
 - [DedicatedQueues](Source/DedicatedQueues.cpp) - dedicated copy queue, synchronization and copy-queue timestamp testing
+- [FramePacing](Source/FramePacing.cpp) - compares frame pacing modes using an animation and live timing graphs
 - [GraphicsPipelineStates](Source/GraphicsPipelineStates.cpp) - exercises dynamic state, geometry, tessellation, and rasterization commands
 - [GraphicsVertexInput](Source/GraphicsVertexInput.cpp) - vertex input, geometry and tessellation draw testing
 - [InputAttachment](Source/InputAttachment.cpp) - "dynamic rendering local read" demonstration (reading on-chip rendering results)

@@ -42,6 +42,7 @@ call :TestSample DescriptorPoolIndexing
 call :TestSample DescriptorHeapIndexing
 call :TestSample DescriptorManagement
 call :TestSample DedicatedQueues
+call :TestSample FramePacing "--cycleModes --cycleFrames=8 --targetFps=120 --alwaysActive --noFocus --x=0 --y=0"
 call :TestSample GraphicsPipelineStates
 call :TestSample GraphicsVertexInput
 call :TestSample InputAttachment
