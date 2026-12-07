@@ -55,6 +55,7 @@ call :TestSample MultiThreading
 call :TestSample Multiview
 call :TestSample Queries
 call :TestSample RayTracingAdvanced
+call :TestSample RayTracingPipelineStages
 call :TestSample RayTracingBoxes
 call :TestSample RayTracingTriangle
 call :TestSample Readback
