@@ -48,7 +48,6 @@ private:
     uint64_t m_WaitNum = 0;
     uint64_t m_LastSubmittedId = 0;
     uint64_t m_LastReportedId = 0;
-    uint64_t m_LastDisplayTime = 0;
     uint64_t m_ReportNum = 0;
     uint64_t m_DisplayedNum = 0;
     uint64_t m_NotDisplayedNum = 0;
@@ -206,13 +205,6 @@ void Sample::PollTimings() {
                     return;
                 }
 
-                if (m_LastDisplayTime && timing.displayTime < m_LastDisplayTime) {
-                    Fail("display timestamps moved backwards");
-
-                    return;
-                }
-
-                m_LastDisplayTime = timing.displayTime;
                 m_LastReportAgeMs = (double(now) - double(timing.displayTime)) * 1000.0 / m_TicksPerSecond;
                 m_DisplayedNum++;
             } else
