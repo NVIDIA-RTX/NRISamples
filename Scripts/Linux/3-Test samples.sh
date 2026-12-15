@@ -88,6 +88,7 @@ test_sample Resize
 test_sample ResolveSampleZero
 test_sample Resources
 test_sample SceneViewer
+test_sample SparseResources
 test_sample Streamer
 test_sample TextureTypes
 test_sample Triangle

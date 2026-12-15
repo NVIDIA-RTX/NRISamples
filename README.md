@@ -70,6 +70,7 @@ Each headless example checks a different scope. Copy, streaming, and vertex-inpu
 - [ResolveSampleZero](Source/ResolveSampleZero.cpp) - sample-zero resolve testing for color and depth-stencil textures
 - [Resources](Source/Resources.c) - resource allocation testing
 - [SceneViewer](Source/SceneViewer.cpp) - loading & rendering of meshes with materials (also tests programmable sample locations, shading rate and pipeline statistics)
+- [SparseResources](Source/SparseResources.cpp) - sparse memory binding, remapping, tile aliasing, packed mips, and readback verification
 - [Streamer](Source/Streamer.cpp) - buffer and texture streaming testing
 - [TextureTypes](Source/TextureTypes.cpp) - 1D, 2D array, cube and 3D texture/view testing
 - [Triangle](Source/Triangle.cpp) - simple textured triangle rendering (also multiview demonstration in _FLEXIBLE_ mode)

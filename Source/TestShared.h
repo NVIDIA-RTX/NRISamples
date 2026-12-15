@@ -34,7 +34,18 @@ struct Settings {
     bool debugAPI = false;
     bool debugNRI = false;
     bool legacyBarriers = false;
+    bool emulateD3D11 = false;
 };
+
+static inline uint32_t Align(uint32_t value, uint32_t alignment) {
+    alignment = std::max(alignment, 1u);
+
+    return (value + alignment - 1) / alignment * alignment;
+}
+
+static inline uint32_t GetMipSize(uint32_t size, uint32_t mip) {
+    return std::max(size >> mip, 1u);
+}
 
 static inline Settings ParseSettings(int argc, char** argv) {
     Settings settings;
@@ -54,6 +65,8 @@ static inline Settings ParseSettings(int argc, char** argv) {
             settings.debugAPI = true;
         else if (!strcmp(argv[i], "--debugNRI"))
             settings.debugNRI = true;
+        else if (!strcmp(argv[i], "--emulateD3D11"))
+            settings.emulateD3D11 = true;
         else if (!strcmp(argv[i], "--legacyBarriers"))
             settings.legacyBarriers = true;
         else if (!strncmp(argv[i], "--adapter=", 10))
@@ -176,6 +189,7 @@ public:
         deviceCreationDesc.enableGraphicsAPIValidation = settings.debugAPI;
         deviceCreationDesc.enableNRIValidation = settings.debugNRI;
         deviceCreationDesc.disableD3D12EnhancedBarriers = settings.legacyBarriers;
+        deviceCreationDesc.enableD3D11CommandBufferEmulation = settings.emulateD3D11;
         deviceCreationDesc.vkBindingOffsets = {0, 128, 32, 64}; // Match the s/t/b/u shifts in CMakeLists.txt
         TEST_CHECK(nri::nriCreateDevice(deviceCreationDesc, device));
         TEST_CHECK(nri::nriGetInterface(*device, NRI_INTERFACE(nri::CoreInterface), &core));
