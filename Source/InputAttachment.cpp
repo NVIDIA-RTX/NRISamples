@@ -46,7 +46,7 @@ private:
     nri::Descriptor* m_Material_ShaderResource = nullptr;
     nri::Descriptor* m_Gbuffer_ColorAttachment = nullptr;
     nri::Descriptor* m_Gbuffer_InputAttachment = nullptr;
-    uint32_t m_ConstantBufferOffset = 0;
+    uint64_t m_ConstantBufferOffset = 0;
 };
 
 Sample::~Sample() {
