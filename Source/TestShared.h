@@ -243,6 +243,7 @@ public:
 
     nri::Device* device = nullptr;
     nri::CoreInterface core = {};
+    nri::LegacyInterface legacy = {};
     nri::HelperInterface helper = {};
     const nri::DeviceDesc* deviceDesc = nullptr;
     nri::AdapterDesc adapterDesc = {};

@@ -43,19 +43,21 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         dataB[i] = uint8_t(i * 23 + 17);
     }
 
+    TEST_CHECK(nri::nriGetInterface(*context.device, NRI_INTERFACE(nri::LegacyInterface), &context.legacy));
+
     nri::BufferDesc bufferDesc = {};
     bufferDesc.size = dataSize;
     nri::Buffer* aliasedA = nullptr;
     nri::Buffer* aliasedB = nullptr;
-    TEST_CHECK(context.core.CreateBuffer(*context.device, bufferDesc, aliasedA));
-    TEST_CHECK(context.core.CreateBuffer(*context.device, bufferDesc, aliasedB));
+    TEST_CHECK(context.legacy.CreateBuffer(*context.device, bufferDesc, aliasedA));
+    TEST_CHECK(context.legacy.CreateBuffer(*context.device, bufferDesc, aliasedB));
     context.Track(aliasedA);
     context.Track(aliasedB);
 
     nri::MemoryDesc memoryDescA = {};
     nri::MemoryDesc memoryDescB = {};
-    context.core.GetBufferMemoryDesc(*aliasedA, nri::MemoryLocation::DEVICE, memoryDescA);
-    context.core.GetBufferMemoryDesc(*aliasedB, nri::MemoryLocation::DEVICE, memoryDescB);
+    context.legacy.GetBufferMemoryDesc(*aliasedA, nri::MemoryLocation::DEVICE, memoryDescA);
+    context.legacy.GetBufferMemoryDesc(*aliasedB, nri::MemoryLocation::DEVICE, memoryDescB);
     if (memoryDescA.type != memoryDescB.type) {
         printf("FAIL  Identical buffers returned incompatible memory types\n");
 
@@ -74,7 +76,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         {aliasedA, memory, 0},
         {aliasedB, memory, 0},
     };
-    TEST_CHECK(context.core.BindBufferMemory(bindings, 2));
+    TEST_CHECK(context.legacy.BindBufferMemory(bindings, 2));
 
     nri::Buffer* uploadA = nullptr;
     nri::Buffer* uploadB = nullptr;

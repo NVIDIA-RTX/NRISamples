@@ -87,6 +87,22 @@ static const uint16_t indices[12 * 3] = {
     20, 21, 22,
     21, 22, 23};
 
+static nri::BottomLevelGeometryDesc GetGeometryDesc(const nri::Buffer* buffer) {
+    nri::BottomLevelGeometryDesc object = {};
+    object.type = nri::BottomLevelGeometryType::TRIANGLES;
+    object.flags = nri::BottomLevelGeometryBits::OPAQUE_GEOMETRY;
+    object.triangles.vertexBuffer = buffer;
+    object.triangles.vertexFormat = nri::Format::RGB32_SFLOAT;
+    object.triangles.vertexNum = helper::GetCountOf(positions) / 3;
+    object.triangles.vertexStride = 3 * sizeof(float);
+    object.triangles.indexBuffer = buffer;
+    object.triangles.indexOffset = sizeof(positions);
+    object.triangles.indexNum = helper::GetCountOf(indices);
+    object.triangles.indexType = nri::IndexType::UINT16;
+
+    return object;
+}
+
 struct QueuedFrame {
     nri::CommandAllocator* commandAllocator;
     nri::CommandBuffer* commandBuffer;
@@ -106,13 +122,14 @@ private:
     void CreateSwapChain(nri::Format& swapChainFormat);
     void CreateCommandBuffers();
     void CreateRayTracingPipeline();
-    void CreateRayTracingOutput(nri::Format swapChainFormat);
+    void CreateResources(nri::Format swapChainFormat);
+    void CreateRayTracingOutputView(nri::Format swapChainFormat);
     void CreateDescriptorSets();
-    void CreateBottomLevelAccelerationStructure();
-    void CreateTopLevelAccelerationStructure();
-    void CreateShaderBindingTable();
-    void CreateUploadBuffer(uint64_t size, nri::BufferUsageBits usage, nri::Buffer*& buffer, nri::Memory*& memory);
-    void CreateScratchBuffer(nri::AccelerationStructure& accelerationStructure, nri::Buffer*& buffer, nri::Memory*& memory);
+    void BuildBottomLevelAccelerationStructure();
+    void BuildTopLevelAccelerationStructure();
+    void UploadShaderBindingTable();
+    void CreateUploadBuffer(uint64_t size, nri::BufferUsageBits usage, nri::Buffer*& buffer);
+    void CreateScratchBuffer(nri::AccelerationStructure& accelerationStructure, nri::Buffer*& buffer);
     void BuildBottomLevelAccelerationStructure(nri::AccelerationStructure& accelerationStructure, const nri::BottomLevelGeometryDesc* objects, const uint32_t objectNum);
     void BuildTopLevelAccelerationStructure(nri::AccelerationStructure& accelerationStructure, uint32_t instanceNum, nri::Buffer& instanceBuffer);
     void CreateShaderResources();
@@ -223,6 +240,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     NRI_ABORT_ON_FAILURE(nri::nriCreateDevice(deviceCreationDesc, m_Device));
 
     NRI_ABORT_ON_FAILURE(nri::nriGetInterface(*m_Device, NRI_INTERFACE(nri::CoreInterface), (nri::CoreInterface*)&NRI));
+    NRI_ABORT_ON_FAILURE(nri::nriGetInterface(*m_Device, NRI_INTERFACE(nri::LegacyInterface), (nri::LegacyInterface*)&NRI));
 
     const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
     if (deviceDesc.tiers.rayTracing == 0) {
@@ -243,10 +261,11 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     CreateSwapChain(swapChainFormat);
     CreateRayTracingPipeline();
     CreateDescriptorSets();
-    CreateRayTracingOutput(swapChainFormat);
-    CreateBottomLevelAccelerationStructure();
-    CreateTopLevelAccelerationStructure();
-    CreateShaderBindingTable();
+    CreateResources(swapChainFormat);
+    CreateRayTracingOutputView(swapChainFormat);
+    BuildBottomLevelAccelerationStructure();
+    BuildTopLevelAccelerationStructure();
+    UploadShaderBindingTable();
     CreateShaderResources();
 
     return true;
@@ -467,7 +486,7 @@ void Sample::CreateRayTracingPipeline() {
     NRI_ABORT_ON_FAILURE(NRI.CreateRayTracingPipeline(*m_Device, pipelineDesc, m_Pipeline));
 }
 
-void Sample::CreateRayTracingOutput(nri::Format swapChainFormat) {
+void Sample::CreateResources(nri::Format swapChainFormat) {
     nri::TextureDesc rayTracingOutputDesc = {};
     rayTracingOutputDesc.type = nri::TextureType::TEXTURE_2D;
     rayTracingOutputDesc.format = swapChainFormat;
@@ -480,20 +499,53 @@ void Sample::CreateRayTracingOutput(nri::Format swapChainFormat) {
     rayTracingOutputDesc.usage = nri::TextureUsageBits::SHADER_RESOURCE_STORAGE;
     NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, rayTracingOutputDesc, m_RayTracingOutput));
 
-    nri::MemoryDesc memoryDesc = {};
-    NRI.GetTextureMemoryDesc(*m_RayTracingOutput, nri::MemoryLocation::DEVICE, memoryDesc);
+    const nri::BottomLevelGeometryDesc object = GetGeometryDesc(nri::HAS_BUFFER);
+    nri::AccelerationStructureDesc accelerationStructureDesc = {};
+    accelerationStructureDesc.type = nri::AccelerationStructureType::BOTTOM_LEVEL;
+    accelerationStructureDesc.flags = BUILD_FLAGS;
+    accelerationStructureDesc.geometryOrInstanceNum = 1;
+    accelerationStructureDesc.geometries = &object;
+    NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructure(*m_Device, accelerationStructureDesc, m_BLAS));
 
-    nri::AllocateMemoryDesc allocateMemoryDesc = {};
-    allocateMemoryDesc.size = memoryDesc.size;
-    allocateMemoryDesc.type = memoryDesc.type;
+    accelerationStructureDesc.type = nri::AccelerationStructureType::TOP_LEVEL;
+    accelerationStructureDesc.geometryOrInstanceNum = BOX_NUM;
+    accelerationStructureDesc.geometries = nullptr;
+    NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructure(*m_Device, accelerationStructureDesc, m_TLAS));
 
-    nri::Memory* memory = nullptr;
-    NRI_ABORT_ON_FAILURE(NRI.AllocateMemory(*m_Device, allocateMemoryDesc, memory));
-    m_MemoryAllocations.push_back(memory);
+    const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
+    const uint64_t identifierSize = deviceDesc.shaderStage.rayTracing.shaderGroupIdentifierSize;
+    const uint64_t tableAlignment = deviceDesc.memoryAlignment.shaderBindingTable;
+    const uint32_t shaderBindingTableRecordStride = (uint32_t)helper::Align(identifierSize, tableAlignment);
 
-    const nri::BindTextureMemoryDesc memoryBindingDesc = {m_RayTracingOutput, memory};
-    NRI_ABORT_ON_FAILURE(NRI.BindTextureMemory(&memoryBindingDesc, 1));
+    m_ShaderGroupIdentifierSize = identifierSize;
+    m_MissShaderOffset = shaderBindingTableRecordStride;
+    m_HitShaderGroupOffset = helper::Align(m_MissShaderOffset + identifierSize, tableAlignment);
+    const uint64_t shaderBindingTableSize = helper::Align(m_HitShaderGroupOffset + identifierSize, tableAlignment);
 
+    const nri::BufferDesc bufferDesc = {shaderBindingTableSize, 0, nri::BufferUsageBits::SHADER_BINDING_TABLE};
+    NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, m_ShaderBindingTable));
+
+    const nri::BufferDesc texCoordBufferDesc = {sizeof(texCoords), 0, nri::BufferUsageBits::SHADER_RESOURCE};
+    const nri::BufferDesc indexBufferDesc = {helper::GetCountOf(indices) / 3 * 4 * sizeof(uint16_t), 0, nri::BufferUsageBits::SHADER_RESOURCE};
+    NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, texCoordBufferDesc, m_TexCoordBuffer));
+    NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, indexBufferDesc, m_IndexBuffer));
+
+    nri::Buffer* buffers[] = {m_ShaderBindingTable, m_TexCoordBuffer, m_IndexBuffer};
+    nri::AccelerationStructure* accelerationStructures[] = {m_BLAS, m_TLAS};
+
+    nri::ResourceGroupDesc resourceGroupDesc = {};
+    resourceGroupDesc.memoryLocation = nri::MemoryLocation::DEVICE;
+    resourceGroupDesc.textures = &m_RayTracingOutput;
+    resourceGroupDesc.textureNum = 1;
+    resourceGroupDesc.buffers = buffers;
+    resourceGroupDesc.bufferNum = helper::GetCountOf(buffers);
+    resourceGroupDesc.accelerationStructures = accelerationStructures;
+    resourceGroupDesc.accelerationStructureNum = helper::GetCountOf(accelerationStructures);
+    m_MemoryAllocations.resize(NRI.CalculateAllocationNumber(*m_Device, resourceGroupDesc), nullptr);
+    NRI_ABORT_ON_FAILURE(NRI.AllocateAndBindMemory(*m_Device, resourceGroupDesc, m_MemoryAllocations.data()));
+}
+
+void Sample::CreateRayTracingOutputView(nri::Format swapChainFormat) {
     nri::TextureViewDesc textureViewDesc = {m_RayTracingOutput, nri::TextureView::STORAGE_TEXTURE, swapChainFormat};
     NRI_ABORT_ON_FAILURE(NRI.CreateTextureView(textureViewDesc, m_RayTracingOutputView));
 
@@ -522,22 +574,6 @@ void Sample::CreateShaderResources() {
         paddedIndices[i * 4 + 2] = indices[i * 3 + 2];
     }
 
-    const nri::BufferDesc texCoordBufferDesc = {sizeof(texCoords), 0, nri::BufferUsageBits::SHADER_RESOURCE};
-    const nri::BufferDesc indexBufferDesc = {helper::GetByteSizeOf(paddedIndices), 0, nri::BufferUsageBits::SHADER_RESOURCE};
-    NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, texCoordBufferDesc, m_TexCoordBuffer));
-    NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, indexBufferDesc, m_IndexBuffer));
-
-    nri::Buffer* buffers[] = {m_TexCoordBuffer, m_IndexBuffer};
-
-    nri::ResourceGroupDesc resourceGroupDesc = {};
-    resourceGroupDesc.memoryLocation = nri::MemoryLocation::DEVICE;
-    resourceGroupDesc.bufferNum = helper::GetCountOf(buffers);
-    resourceGroupDesc.buffers = buffers;
-
-    const size_t baseAllocation = m_MemoryAllocations.size();
-    m_MemoryAllocations.resize(baseAllocation + NRI.CalculateAllocationNumber(*m_Device, resourceGroupDesc), nullptr);
-    NRI_ABORT_ON_FAILURE(NRI.AllocateAndBindMemory(*m_Device, resourceGroupDesc, m_MemoryAllocations.data() + baseAllocation));
-
     nri::BufferUploadDesc dataDescArray[] = {
         {texCoords, m_TexCoordBuffer, {nri::AccessBits::SHADER_RESOURCE}},
         {paddedIndices.data(), m_IndexBuffer, {nri::AccessBits::SHADER_RESOURCE}},
@@ -548,13 +584,13 @@ void Sample::CreateShaderResources() {
     texCoordBufferViewDesc.buffer = m_TexCoordBuffer;
     texCoordBufferViewDesc.type = nri::BufferView::BUFFER;
     texCoordBufferViewDesc.format = nri::Format::RG32_SFLOAT;
-    texCoordBufferViewDesc.size = texCoordBufferDesc.size;
+    texCoordBufferViewDesc.size = NRI.GetBufferDesc(*m_TexCoordBuffer).size;
 
     nri::BufferViewDesc indexBufferViewDesc = {};
     indexBufferViewDesc.buffer = m_IndexBuffer;
     indexBufferViewDesc.type = nri::BufferView::BUFFER;
     indexBufferViewDesc.format = nri::Format::RGBA16_UINT;
-    indexBufferViewDesc.size = indexBufferDesc.size;
+    indexBufferViewDesc.size = NRI.GetBufferDesc(*m_IndexBuffer).size;
 
     NRI_ABORT_ON_FAILURE(NRI.CreateBufferView(texCoordBufferViewDesc, m_TexCoordBufferView));
     NRI_ABORT_ON_FAILURE(NRI.CreateBufferView(indexBufferViewDesc, m_IndexBufferView));
@@ -579,76 +615,23 @@ void Sample::CreateShaderResources() {
     }
 }
 
-void Sample::CreateBottomLevelAccelerationStructure() {
+void Sample::BuildBottomLevelAccelerationStructure() {
     nri::Buffer* buffer = nullptr;
-    nri::Memory* memory = nullptr;
-    CreateUploadBuffer(sizeof(positions) + sizeof(indices), nri::BufferUsageBits::ACCELERATION_STRUCTURE_BUILD_INPUT, buffer, memory);
+    CreateUploadBuffer(sizeof(positions) + sizeof(indices), nri::BufferUsageBits::ACCELERATION_STRUCTURE_BUILD_INPUT, buffer);
 
     uint8_t* data = (uint8_t*)NRI.MapBuffer(*buffer, 0, sizeof(positions) + sizeof(indices));
     memcpy(data, positions, sizeof(positions));
     memcpy(data + sizeof(positions), indices, sizeof(indices));
     NRI.UnmapBuffer(*buffer);
 
-    nri::BottomLevelGeometryDesc object = {};
-    object.type = nri::BottomLevelGeometryType::TRIANGLES;
-    object.flags = nri::BottomLevelGeometryBits::OPAQUE_GEOMETRY;
-    object.triangles.vertexBuffer = buffer;
-    object.triangles.vertexFormat = nri::Format::RGB32_SFLOAT;
-    object.triangles.vertexNum = helper::GetCountOf(positions) / 3;
-    object.triangles.vertexStride = 3 * sizeof(float);
-    object.triangles.indexBuffer = buffer;
-    object.triangles.indexOffset = sizeof(positions);
-    object.triangles.indexNum = helper::GetCountOf(indices);
-    object.triangles.indexType = nri::IndexType::UINT16;
-
-    nri::AccelerationStructureDesc accelerationStructureDesc = {};
-    accelerationStructureDesc.type = nri::AccelerationStructureType::BOTTOM_LEVEL;
-    accelerationStructureDesc.flags = BUILD_FLAGS;
-    accelerationStructureDesc.geometryOrInstanceNum = 1;
-    accelerationStructureDesc.geometries = &object;
-    NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructure(*m_Device, accelerationStructureDesc, m_BLAS));
-
-    nri::MemoryDesc memoryDesc = {};
-    NRI.GetAccelerationStructureMemoryDesc(*m_BLAS, nri::MemoryLocation::DEVICE, memoryDesc);
-
-    nri::AllocateMemoryDesc allocateMemoryDesc = {};
-    allocateMemoryDesc.size = memoryDesc.size;
-    allocateMemoryDesc.type = memoryDesc.type;
-
-    nri::Memory* ASMemory = nullptr;
-    NRI_ABORT_ON_FAILURE(NRI.AllocateMemory(*m_Device, allocateMemoryDesc, ASMemory));
-    m_MemoryAllocations.push_back(ASMemory);
-
-    const nri::BindAccelerationStructureMemoryDesc memoryBindingDesc = {m_BLAS, ASMemory};
-    NRI_ABORT_ON_FAILURE(NRI.BindAccelerationStructureMemory(&memoryBindingDesc, 1));
+    const nri::BottomLevelGeometryDesc object = GetGeometryDesc(buffer);
 
     BuildBottomLevelAccelerationStructure(*m_BLAS, &object, 1);
 
     NRI.DestroyBuffer(buffer);
-    NRI.FreeMemory(memory);
 }
 
-void Sample::CreateTopLevelAccelerationStructure() {
-    nri::AccelerationStructureDesc accelerationStructureDesc = {};
-    accelerationStructureDesc.type = nri::AccelerationStructureType::TOP_LEVEL;
-    accelerationStructureDesc.flags = BUILD_FLAGS;
-    accelerationStructureDesc.geometryOrInstanceNum = BOX_NUM;
-    NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructure(*m_Device, accelerationStructureDesc, m_TLAS));
-
-    nri::MemoryDesc memoryDesc = {};
-    NRI.GetAccelerationStructureMemoryDesc(*m_TLAS, nri::MemoryLocation::DEVICE, memoryDesc);
-
-    nri::AllocateMemoryDesc allocateMemoryDesc = {};
-    allocateMemoryDesc.size = memoryDesc.size;
-    allocateMemoryDesc.type = memoryDesc.type;
-
-    nri::Memory* ASMemory = nullptr;
-    NRI_ABORT_ON_FAILURE(NRI.AllocateMemory(*m_Device, allocateMemoryDesc, ASMemory));
-    m_MemoryAllocations.push_back(ASMemory);
-
-    const nri::BindAccelerationStructureMemoryDesc memoryBindingDesc = {m_TLAS, ASMemory};
-    NRI_ABORT_ON_FAILURE(NRI.BindAccelerationStructureMemory(&memoryBindingDesc, 1));
-
+void Sample::BuildTopLevelAccelerationStructure() {
     std::vector<nri::TopLevelInstance> geometryObjectInstances(BOX_NUM, nri::TopLevelInstance{});
 
     const float lineWidth = 120.0f;
@@ -669,8 +652,7 @@ void Sample::CreateTopLevelAccelerationStructure() {
     }
 
     nri::Buffer* buffer = nullptr;
-    nri::Memory* memory = nullptr;
-    CreateUploadBuffer(helper::GetByteSizeOf(geometryObjectInstances), nri::BufferUsageBits::ACCELERATION_STRUCTURE_BUILD_INPUT, buffer, memory);
+    CreateUploadBuffer(helper::GetByteSizeOf(geometryObjectInstances), nri::BufferUsageBits::ACCELERATION_STRUCTURE_BUILD_INPUT, buffer);
 
     void* data = NRI.MapBuffer(*buffer, 0, nri::WHOLE_SIZE);
     memcpy(data, geometryObjectInstances.data(), helper::GetByteSizeOf(geometryObjectInstances));
@@ -679,7 +661,6 @@ void Sample::CreateTopLevelAccelerationStructure() {
     BuildTopLevelAccelerationStructure(*m_TLAS, (uint32_t)geometryObjectInstances.size(), *buffer);
 
     NRI.DestroyBuffer(buffer);
-    NRI.FreeMemory(memory);
 
     NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructureDescriptor(*m_TLAS, m_TLASDescriptor));
 
@@ -687,44 +668,20 @@ void Sample::CreateTopLevelAccelerationStructure() {
     NRI.UpdateDescriptorRanges(&updateDescriptorRangeDesc, 1);
 }
 
-void Sample::CreateUploadBuffer(uint64_t size, nri::BufferUsageBits usage, nri::Buffer*& buffer, nri::Memory*& memory) {
+void Sample::CreateUploadBuffer(uint64_t size, nri::BufferUsageBits usage, nri::Buffer*& buffer) {
     const nri::BufferDesc bufferDesc = {size, 0, usage};
-    NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, buffer));
-
-    nri::MemoryDesc memoryDesc = {};
-    NRI.GetBufferMemoryDesc(*buffer, nri::MemoryLocation::HOST_UPLOAD, memoryDesc);
-
-    nri::AllocateMemoryDesc allocateMemoryDesc = {};
-    allocateMemoryDesc.size = memoryDesc.size;
-    allocateMemoryDesc.type = memoryDesc.type;
-    NRI_ABORT_ON_FAILURE(NRI.AllocateMemory(*m_Device, allocateMemoryDesc, memory));
-
-    const nri::BindBufferMemoryDesc bufferMemoryBindingDesc = {buffer, memory};
-    NRI_ABORT_ON_FAILURE(NRI.BindBufferMemory(&bufferMemoryBindingDesc, 1));
+    NRI_ABORT_ON_FAILURE(NRI.CreateCommittedBuffer(*m_Device, nri::MemoryLocation::HOST_UPLOAD, 0.0f, bufferDesc, buffer));
 }
 
-void Sample::CreateScratchBuffer(nri::AccelerationStructure& accelerationStructure, nri::Buffer*& buffer, nri::Memory*& memory) {
+void Sample::CreateScratchBuffer(nri::AccelerationStructure& accelerationStructure, nri::Buffer*& buffer) {
     const uint64_t scratchBufferSize = NRI.GetAccelerationStructureBuildScratchBufferSize(accelerationStructure);
-
     const nri::BufferDesc bufferDesc = {scratchBufferSize, 0, nri::BufferUsageBits::SCRATCH};
-    NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, buffer));
-
-    nri::MemoryDesc memoryDesc = {};
-    NRI.GetBufferMemoryDesc(*buffer, nri::MemoryLocation::DEVICE, memoryDesc);
-
-    nri::AllocateMemoryDesc allocateMemoryDesc = {};
-    allocateMemoryDesc.size = memoryDesc.size;
-    allocateMemoryDesc.type = memoryDesc.type;
-    NRI_ABORT_ON_FAILURE(NRI.AllocateMemory(*m_Device, allocateMemoryDesc, memory));
-
-    const nri::BindBufferMemoryDesc bufferMemoryBindingDesc = {buffer, memory};
-    NRI_ABORT_ON_FAILURE(NRI.BindBufferMemory(&bufferMemoryBindingDesc, 1));
+    NRI_ABORT_ON_FAILURE(NRI.CreateCommittedBuffer(*m_Device, nri::MemoryLocation::DEVICE, 0.0f, bufferDesc, buffer));
 }
 
 void Sample::BuildBottomLevelAccelerationStructure(nri::AccelerationStructure& accelerationStructure, const nri::BottomLevelGeometryDesc* objects, const uint32_t objectNum) {
     nri::Buffer* scratchBuffer = nullptr;
-    nri::Memory* scratchBufferMemory = nullptr;
-    CreateScratchBuffer(accelerationStructure, scratchBuffer, scratchBufferMemory);
+    CreateScratchBuffer(accelerationStructure, scratchBuffer);
 
     nri::CommandAllocator* commandAllocator = nullptr;
     NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, commandAllocator));
@@ -754,13 +711,11 @@ void Sample::BuildBottomLevelAccelerationStructure(nri::AccelerationStructure& a
     NRI.DestroyCommandAllocator(commandAllocator);
 
     NRI.DestroyBuffer(scratchBuffer);
-    NRI.FreeMemory(scratchBufferMemory);
 }
 
 void Sample::BuildTopLevelAccelerationStructure(nri::AccelerationStructure& accelerationStructure, uint32_t instanceNum, nri::Buffer& instanceBuffer) {
     nri::Buffer* scratchBuffer = nullptr;
-    nri::Memory* scratchBufferMemory = nullptr;
-    CreateScratchBuffer(accelerationStructure, scratchBuffer, scratchBufferMemory);
+    CreateScratchBuffer(accelerationStructure, scratchBuffer);
 
     nri::CommandAllocator* commandAllocator = nullptr;
     NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, commandAllocator));
@@ -790,31 +745,12 @@ void Sample::BuildTopLevelAccelerationStructure(nri::AccelerationStructure& acce
     NRI.DestroyCommandAllocator(commandAllocator);
 
     NRI.DestroyBuffer(scratchBuffer);
-    NRI.FreeMemory(scratchBufferMemory);
 }
 
-void Sample::CreateShaderBindingTable() {
-    const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
-    const uint64_t identifierSize = deviceDesc.shaderStage.rayTracing.shaderGroupIdentifierSize;
-    const uint64_t tableAlignment = deviceDesc.memoryAlignment.shaderBindingTable;
-    const uint32_t shaderBindingTableRecordStride = (uint32_t)helper::Align(identifierSize, tableAlignment);
-
-    m_ShaderGroupIdentifierSize = identifierSize;
-    m_MissShaderOffset = shaderBindingTableRecordStride;
-    m_HitShaderGroupOffset = helper::Align(m_MissShaderOffset + identifierSize, tableAlignment);
-    const uint64_t shaderBindingTableSize = helper::Align(m_HitShaderGroupOffset + identifierSize, tableAlignment);
-
-    const nri::BufferDesc bufferDesc = {shaderBindingTableSize, 0, nri::BufferUsageBits::SHADER_BINDING_TABLE};
-    NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, m_ShaderBindingTable));
-
-    nri::ResourceGroupDesc resourceGroupDesc = {};
-    resourceGroupDesc.memoryLocation = nri::MemoryLocation::DEVICE;
-    resourceGroupDesc.bufferNum = 1;
-    resourceGroupDesc.buffers = &m_ShaderBindingTable;
-
-    const size_t baseAllocation = m_MemoryAllocations.size();
-    m_MemoryAllocations.resize(baseAllocation + 1, nullptr);
-    NRI_ABORT_ON_FAILURE(NRI.AllocateAndBindMemory(*m_Device, resourceGroupDesc, m_MemoryAllocations.data() + baseAllocation));
+void Sample::UploadShaderBindingTable() {
+    const uint64_t tableAlignment = NRI.GetDeviceDesc(*m_Device).memoryAlignment.shaderBindingTable;
+    const uint32_t shaderBindingTableRecordStride = (uint32_t)helper::Align(m_ShaderGroupIdentifierSize, tableAlignment);
+    const uint64_t shaderBindingTableSize = NRI.GetBufferDesc(*m_ShaderBindingTable).size;
 
     std::vector<uint8_t> content((size_t)shaderBindingTableSize, 0);
     NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 0, 3, shaderBindingTableRecordStride, content.data()));
