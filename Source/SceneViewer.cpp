@@ -157,7 +157,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     // Fences
     NRI_ABORT_ON_FAILURE(NRI.CreateFence(*m_Device, {}, m_FrameFence));
 
-    m_DepthFormat = nri::GetSupportedDepthFormat(NRI, *m_Device, 24, true);
+    m_DepthFormat = nri::nriGetSupportedDepthFormat(NRI, *m_Device, 24, true);
 
     { // Swap chain
         nri::SwapChainDesc swapChainDesc = {};
@@ -184,17 +184,18 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
     }
 
+    nri::DescriptorPoolDesc descriptorPoolDesc = {};
+    nri::DescriptorRangeDesc materialDescriptorRange = {0, TEXTURES_PER_MATERIAL, nri::DescriptorType::TEXTURE, nri::StageBits::FRAGMENT_SHADER};
+    nri::DescriptorSetDesc materialSetDesc = {1, &materialDescriptorRange, 1};
+
     { // Pipeline layout
         nri::DescriptorRangeDesc globalDescriptorRange[2];
         globalDescriptorRange[0] = {0, 1, nri::DescriptorType::CONSTANT_BUFFER, nri::StageBits::ALL};
         globalDescriptorRange[1] = {0, 1, nri::DescriptorType::SAMPLER, nri::StageBits::FRAGMENT_SHADER};
 
-        nri::DescriptorRangeDesc materialDescriptorRange[1];
-        materialDescriptorRange[0] = {0, TEXTURES_PER_MATERIAL, nri::DescriptorType::TEXTURE, nri::StageBits::FRAGMENT_SHADER};
-
         nri::DescriptorSetDesc descriptorSetDescs[] = {
             {0, globalDescriptorRange, helper::GetCountOf(globalDescriptorRange)},
-            {1, materialDescriptorRange, helper::GetCountOf(materialDescriptorRange)},
+            materialSetDesc,
         };
 
         nri::PipelineLayoutDesc pipelineLayoutDesc = {};
@@ -202,6 +203,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         pipelineLayoutDesc.descriptorSets = descriptorSetDescs;
         pipelineLayoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
         NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
+        NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[GLOBAL_DESCRIPTOR_SET], GetQueuedFrameNum(), 0));
     }
 
     // Pipeline
@@ -514,11 +516,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     }
 
     { // Descriptor pool
-        nri::DescriptorPoolDesc descriptorPoolDesc = {};
-        descriptorPoolDesc.descriptorSetMaxNum = materialNum + GetQueuedFrameNum();
-        descriptorPoolDesc.textureMaxNum = materialNum * TEXTURES_PER_MATERIAL;
-        descriptorPoolDesc.samplerMaxNum = GetQueuedFrameNum();
-        descriptorPoolDesc.constantBufferMaxNum = GetQueuedFrameNum();
+        NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, materialSetDesc, materialNum, 0));
         NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 

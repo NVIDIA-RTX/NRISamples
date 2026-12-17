@@ -302,6 +302,10 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         pipelineLayoutDesc.shaderStages = nri::StageBits::COMPUTE_SHADER;
         pipelineLayoutDesc.flags = nri::PipelineLayoutBits::RESOURCE_HEAP_DIRECTLY_INDEXED | nri::PipelineLayoutBits::SAMPLER_HEAP_DIRECTLY_INDEXED;
         NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
+
+        nri::DescriptorPoolDesc descriptorPoolDesc = {};
+        NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDesc, 1, 0));
+        NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 
     { // Compute pipeline
@@ -314,11 +318,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     }
 
     { // Use a descriptor set to populate resource and sampler heap ranges
-        nri::DescriptorPoolDesc descriptorPoolDesc = {};
-        descriptorPoolDesc.mutableMaxNum = RESOURCE_NUM;
-        descriptorPoolDesc.samplerMaxNum = 2;
-        descriptorPoolDesc.descriptorSetMaxNum = 1;
-        NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
         NRI_ABORT_ON_FAILURE(NRI.AllocateDescriptorSets(*m_DescriptorPool, *m_PipelineLayout, 0, &m_DescriptorSet, 1, 0));
 
         // The first set starts at offset zero in both heaps, matching the shader indices.

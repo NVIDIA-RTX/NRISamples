@@ -10,6 +10,7 @@
 
 #include "NRIFramework.h"
 #include "NRI.h"
+#include "Extensions/NRIHelper.h"
 
 #include "Extensions/NRIDeviceCreation.h"
 
@@ -123,45 +124,40 @@ int main(int argc, char** argv) {
             &storageTexture));
     }
 
+    const NriDescriptorRangeDesc descriptorRanges[] = {
+        {
+            .baseRegisterIndex = 0,
+            .descriptorNum = 1,
+            .descriptorType = NriDescriptorType_STORAGE_BUFFER,
+            .shaderStages = NriStageBits_COMPUTE_SHADER,
+        },
+        {
+            .baseRegisterIndex = 1,
+            .descriptorNum = 1,
+            .descriptorType = NriDescriptorType_STORAGE_TEXTURE,
+            .shaderStages = NriStageBits_COMPUTE_SHADER,
+        },
+    };
+    const NriDescriptorSetDesc descriptorSetDesc = {
+        .ranges = descriptorRanges,
+        .rangeNum = sizeof(descriptorRanges) / sizeof(descriptorRanges[0]),
+    };
+
     // Create descriptor pool
+    NriDescriptorPoolDesc descriptorPoolDesc = {0};
     NriDescriptorPool* descriptorPool = NULL;
-    {
-        NRI_ABORT_ON_FAILURE(iCore.CreateDescriptorPool(device,
-            &(NriDescriptorPoolDesc){
-                .descriptorSetMaxNum = 1,
-                .storageBufferMaxNum = 1,
-                .storageTextureMaxNum = 1,
-            },
-            &descriptorPool));
-    }
+    NRI_ABORT_ON_FAILURE(nriAccumulateDescriptorPoolDesc(&descriptorPoolDesc, &descriptorSetDesc, 1, 0));
+    NRI_ABORT_ON_FAILURE(iCore.CreateDescriptorPool(device, &descriptorPoolDesc, &descriptorPool));
 
     // Create pipeline layout
     NriPipelineLayout* pipelineLayout = NULL;
-    {
-        NRI_ABORT_ON_FAILURE(iCore.CreatePipelineLayout(device,
-            &(NriPipelineLayoutDesc){
-                .descriptorSets = &(NriDescriptorSetDesc){
-                    .ranges = (NriDescriptorRangeDesc[2]){
-                        {
-                            .baseRegisterIndex = 0,
-                            .descriptorNum = 1,
-                            .descriptorType = NriDescriptorType_STORAGE_BUFFER,
-                            .shaderStages = NriStageBits_COMPUTE_SHADER,
-                        },
-                        {
-                            .baseRegisterIndex = 1,
-                            .descriptorNum = 1,
-                            .descriptorType = NriDescriptorType_STORAGE_TEXTURE,
-                            .shaderStages = NriStageBits_COMPUTE_SHADER,
-                        },
-                    },
-                    .rangeNum = 2,
-                },
-                .descriptorSetNum = 1,
-                .shaderStages = NriStageBits_COMPUTE_SHADER,
-            },
-            &pipelineLayout));
-    }
+    NRI_ABORT_ON_FAILURE(iCore.CreatePipelineLayout(device,
+        &(NriPipelineLayoutDesc){
+            .descriptorSets = &descriptorSetDesc,
+            .descriptorSetNum = 1,
+            .shaderStages = NriStageBits_COMPUTE_SHADER,
+        },
+        &pipelineLayout));
 
     // Create descriptor set
     NriDescriptorSet* descriptorSet = NULL;

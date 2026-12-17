@@ -824,14 +824,14 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
         }
     }
 
-    if (!m_GeneratePipelineLayout) {
-        nri::DescriptorRangeDesc descriptorRanges[] = {
-            {0, 1, nri::DescriptorType::STORAGE_BUFFER, nri::StageBits::COMPUTE_SHADER},
-            {1, 1, nri::DescriptorType::STORAGE_TEXTURE, nri::StageBits::COMPUTE_SHADER},
-            {2, 1, nri::DescriptorType::STORAGE_TEXTURE, nri::StageBits::COMPUTE_SHADER},
-        };
-        nri::DescriptorSetDesc descriptorSetDescs[] = {{0, descriptorRanges, helper::GetCountOf(descriptorRanges)}};
+    nri::DescriptorRangeDesc descriptorRanges[] = {
+        {0, 1, nri::DescriptorType::STORAGE_BUFFER, nri::StageBits::COMPUTE_SHADER},
+        {1, 1, nri::DescriptorType::STORAGE_TEXTURE, nri::StageBits::COMPUTE_SHADER},
+        {2, 1, nri::DescriptorType::STORAGE_TEXTURE, nri::StageBits::COMPUTE_SHADER},
+    };
+    nri::DescriptorSetDesc descriptorSetDescs[] = {{0, descriptorRanges, helper::GetCountOf(descriptorRanges)}};
 
+    if (!m_GeneratePipelineLayout) {
         nri::RootConstantDesc rootConstantDesc = {};
         rootConstantDesc.registerIndex = 0;
         rootConstantDesc.size = sizeof(PatternConstants);
@@ -863,10 +863,8 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
 
     if (!m_GenerateDescriptorPool) {
         nri::DescriptorPoolDesc descriptorPoolDesc = {};
-        descriptorPoolDesc.descriptorSetMaxNum = 1;
-        descriptorPoolDesc.storageBufferMaxNum = 1;
-        descriptorPoolDesc.storageTextureMaxNum = 2;
-        if (NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_GenerateDescriptorPool) != nri::Result::SUCCESS) {
+        if (nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[0], 1, 0) != nri::Result::SUCCESS
+            || NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_GenerateDescriptorPool) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create compute descriptor pool for pattern generation";
             return false;
         }

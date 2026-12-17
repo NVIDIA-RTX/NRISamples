@@ -70,7 +70,6 @@ private:
     void CreateTextures();
     void CreateDepthTexture();
     void CreateVertexBuffer();
-    void CreateDescriptorPool();
     void CreateTransformConstantBuffer();
     void CreateDescriptorSets();
     void CreateFakeConstantBuffers();
@@ -239,7 +238,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     NRI_ABORT_ON_FAILURE(NRI.GetQueue(*m_Device, nri::QueueType::GRAPHICS, 0, m_GraphicsQueue));
     NRI_ABORT_ON_FAILURE(NRI.CreateFence(*m_Device, {}, m_FrameFence));
 
-    m_DepthFormat = nri::GetSupportedDepthFormat(NRI, *m_Device, 24, false);
+    m_DepthFormat = nri::nriGetSupportedDepthFormat(NRI, *m_Device, 24, false);
     nri::Format swapChainFormat = CreateSwapChain();
 
     CreateCommandBuffers();
@@ -249,7 +248,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     CreateFakeConstantBuffers();
     CreateViewConstantBuffer();
     CreateVertexBuffer();
-    CreateDescriptorPool();
     CreateTransformConstantBuffer();
     CreateDescriptorSets();
 
@@ -701,6 +699,11 @@ void Sample::CreatePipeline(nri::Format swapChainFormat) {
     pipelineLayoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
     NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
 
+    nri::DescriptorPoolDesc descriptorPoolDesc = {};
+    NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[0], (uint32_t)m_Boxes.size(), 0));
+    NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[1], 1, 0));
+    NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
+
     constexpr uint32_t pipelineNum = 8;
 
     const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
@@ -968,17 +971,6 @@ void Sample::CreateDescriptorSets() {
         const nri::UpdateDescriptorRangeDesc rangeUpdate = {m_DescriptorSetWithSharedSampler, 0, 0, &m_Sampler, 1};
         NRI.UpdateDescriptorRanges(&rangeUpdate, 1);
     }
-}
-
-void Sample::CreateDescriptorPool() {
-    uint32_t boxNum = (uint32_t)m_Boxes.size();
-
-    nri::DescriptorPoolDesc descriptorPoolDesc = {};
-    descriptorPoolDesc.constantBufferMaxNum = 3 * boxNum;
-    descriptorPoolDesc.textureMaxNum = 3 * boxNum;
-    descriptorPoolDesc.descriptorSetMaxNum = boxNum + 1;
-    descriptorPoolDesc.samplerMaxNum = 1;
-    NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
 }
 
 void Sample::CreateTextures() {

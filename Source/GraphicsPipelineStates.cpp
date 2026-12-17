@@ -38,7 +38,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         utils::LoadShader(graphicsAPI, "GraphicsPipelineStates.fs", context.shaderStorage),
     };
 
-    const nri::Format depthStencilFormat = nri::GetSupportedDepthFormat(context.core, *context.device, 24, true);
+    const nri::Format depthStencilFormat = nri::nriGetSupportedDepthFormat(context.core, *context.device, 24, true);
     if (depthStencilFormat == nri::Format::UNKNOWN) {
         return context.Skip("No depth-stencil format is supported");
     }

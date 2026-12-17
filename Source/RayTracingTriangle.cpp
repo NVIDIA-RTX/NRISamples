@@ -359,6 +359,10 @@ void Sample::CreateRayTracingPipeline() {
     pipelineLayoutDesc.shaderStages = nri::StageBits::RAYGEN_SHADER;
     NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
 
+    nri::DescriptorPoolDesc descriptorPoolDesc = {};
+    NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDesc, 1, 0));
+    NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
+
     const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
     utils::ShaderCodeStorage shaderCodeStorage;
     nri::ShaderDesc shaders[] = {
@@ -447,11 +451,6 @@ void Sample::CreateRayTracingOutputView(nri::Format swapChainFormat) {
 }
 
 void Sample::CreateDescriptorSet() {
-    nri::DescriptorPoolDesc descriptorPoolDesc = {};
-    descriptorPoolDesc.storageTextureMaxNum = 1;
-    descriptorPoolDesc.accelerationStructureMaxNum = 1;
-    descriptorPoolDesc.descriptorSetMaxNum = 1;
-    NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     NRI_ABORT_ON_FAILURE(NRI.AllocateDescriptorSets(*m_DescriptorPool, *m_PipelineLayout, 0, &m_DescriptorSet, 1, 0));
 }
 

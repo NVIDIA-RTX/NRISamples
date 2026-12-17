@@ -84,15 +84,14 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     context.Track(updateAfterSetPipelineLayout);
 
     nri::DescriptorPoolDesc copySourcePoolDesc = {};
-    copySourcePoolDesc.descriptorSetMaxNum = 2;
-    copySourcePoolDesc.constantBufferMaxNum = 8;
+    TEST_CHECK(nri::nriAccumulateDescriptorPoolDesc(copySourcePoolDesc, copySetDesc, 1, 0));
     copySourcePoolDesc.flags = nri::DescriptorPoolBits::COPY_SOURCE;
 
     nri::DescriptorPoolDesc poolDesc = copySourcePoolDesc;
     poolDesc.flags = nri::DescriptorPoolBits::NONE;
 
-    nri::DescriptorPoolDesc updateAfterSetPoolDesc = poolDesc;
-    updateAfterSetPoolDesc.flags = nri::DescriptorPoolBits::ALLOW_UPDATE_AFTER_SET;
+    nri::DescriptorPoolDesc updateAfterSetPoolDesc = {};
+    TEST_CHECK(nri::nriAccumulateDescriptorPoolDesc(updateAfterSetPoolDesc, setDesc, 1, 0));
     nri::DescriptorPool* copySourcePool = nullptr;
     nri::DescriptorPool* pool = nullptr;
     nri::DescriptorPool* updateAfterSetPool = nullptr;
@@ -186,17 +185,15 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         context.Track(variablePipelineLayout);
 
         nri::DescriptorPoolDesc variableAllocationPoolDesc = {};
-        variableAllocationPoolDesc.descriptorSetMaxNum = 3;
-        variableAllocationPoolDesc.constantBufferMaxNum = 5;
+        TEST_CHECK(nri::nriAccumulateDescriptorPoolDesc(variableAllocationPoolDesc, variableSetDescs[0], 2, 1));
+        TEST_CHECK(nri::nriAccumulateDescriptorPoolDesc(variableAllocationPoolDesc, variableSetDescs[1], 1, 0));
 
         nri::DescriptorPoolDesc variableSourcePoolDesc = {};
-        variableSourcePoolDesc.descriptorSetMaxNum = 1;
-        variableSourcePoolDesc.constantBufferMaxNum = 2;
+        TEST_CHECK(nri::nriAccumulateDescriptorPoolDesc(variableSourcePoolDesc, variableSetDescs[0], 1, 1));
         variableSourcePoolDesc.flags = nri::DescriptorPoolBits::COPY_SOURCE;
 
         nri::DescriptorPoolDesc variableDestinationPoolDesc = {};
-        variableDestinationPoolDesc.descriptorSetMaxNum = 1;
-        variableDestinationPoolDesc.constantBufferMaxNum = 2;
+        TEST_CHECK(nri::nriAccumulateDescriptorPoolDesc(variableDestinationPoolDesc, variableSetDescs[0], 1, 1));
         nri::DescriptorPool* variableAllocationPool = nullptr;
         nri::DescriptorPool* variableSourcePool = nullptr;
         nri::DescriptorPool* variableDestinationPool = nullptr;

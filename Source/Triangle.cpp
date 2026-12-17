@@ -289,6 +289,11 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         pipelineLayoutDesc.descriptorSets = descriptorSetDescs;
         pipelineLayoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
         NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
+
+        nri::DescriptorPoolDesc descriptorPoolDesc = {};
+        NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[0], GetQueuedFrameNum(), 0));
+        NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[1], 1, 0));
+        NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 
     // Pipeline
@@ -366,14 +371,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
             double t3 = m_Timer.GetTimeStamp();
             printf("CreateGraphicsPipeline (multiview) took %.3f ms\n", t3 - t2);
         }
-    }
-
-    { // Descriptor pool
-        nri::DescriptorPoolDesc descriptorPoolDesc = {};
-        descriptorPoolDesc.descriptorSetMaxNum = GetQueuedFrameNum() + 1;
-        descriptorPoolDesc.constantBufferMaxNum = GetQueuedFrameNum();
-        descriptorPoolDesc.textureMaxNum = 1;
-        NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 
     // Load texture

@@ -461,6 +461,12 @@ void Sample::CreateRayTracingPipeline() {
     pipelineLayoutDesc.shaderStages = nri::StageBits::RAYGEN_SHADER | nri::StageBits::CLOSEST_HIT_SHADER;
     NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_PipelineLayout));
 
+    nri::DescriptorPoolDesc descriptorPoolDesc = {};
+    NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[0], 1, 0));
+    NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[1], 1, BOX_NUM));
+    NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[2], 1, BOX_NUM));
+    NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
+
     const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
     utils::ShaderCodeStorage shaderCodeStorage;
     nri::ShaderDesc shaders[] = {
@@ -554,12 +560,6 @@ void Sample::CreateRayTracingOutputView(nri::Format swapChainFormat) {
 }
 
 void Sample::CreateDescriptorSets() {
-    nri::DescriptorPoolDesc descriptorPoolDesc = {};
-    descriptorPoolDesc.storageTextureMaxNum = 1;
-    descriptorPoolDesc.accelerationStructureMaxNum = 1;
-    descriptorPoolDesc.bufferMaxNum = BOX_NUM * 2;
-    descriptorPoolDesc.descriptorSetMaxNum = helper::GetCountOf(m_DescriptorSets);
-    NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     NRI_ABORT_ON_FAILURE(NRI.AllocateDescriptorSets(*m_DescriptorPool, *m_PipelineLayout, 0, &m_DescriptorSets[0], 1, 0));
     NRI_ABORT_ON_FAILURE(NRI.AllocateDescriptorSets(*m_DescriptorPool, *m_PipelineLayout, 1, &m_DescriptorSets[1], 1, BOX_NUM));
     NRI_ABORT_ON_FAILURE(NRI.AllocateDescriptorSets(*m_DescriptorPool, *m_PipelineLayout, 2, &m_DescriptorSets[2], 1, BOX_NUM));

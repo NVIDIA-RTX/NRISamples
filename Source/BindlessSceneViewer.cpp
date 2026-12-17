@@ -203,7 +203,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
     // Fences
     NRI_ABORT_ON_FAILURE(NRI.CreateFence(*m_Device, {}, m_FrameFence));
 
-    m_DepthFormat = nri::GetSupportedDepthFormat(NRI, *m_Device, 24, false);
+    m_DepthFormat = nri::nriGetSupportedDepthFormat(NRI, *m_Device, 24, false);
 
     { // Swap chain
         nri::SwapChainDesc swapChainDesc = {};
@@ -230,6 +230,10 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
     }
 
+    nri::DescriptorPoolDesc descriptorPoolDesc = {};
+    nri::DescriptorRangeDesc textureDescriptorRange = {0, 128, nri::DescriptorType::TEXTURE, nri::StageBits::FRAGMENT_SHADER, nri::DescriptorRangeBits::VARIABLE_SIZED_ARRAY | nri::DescriptorRangeBits::PARTIALLY_BOUND};
+    nri::DescriptorSetDesc textureSetDesc = {1, &textureDescriptorRange, 1};
+
     // Pipeline
     utils::ShaderCodeStorage shaderCodeStorage;
     {
@@ -239,13 +243,9 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
             globalDescriptorRange[1] = {0, 1, nri::DescriptorType::SAMPLER, nri::StageBits::FRAGMENT_SHADER};
             globalDescriptorRange[2] = {0, BUFFER_COUNT, nri::DescriptorType::STRUCTURED_BUFFER, nri::StageBits::ALL};
 
-            // Bindless descriptors
-            nri::DescriptorRangeDesc textureDescriptorRange[1] = {};
-            textureDescriptorRange[0] = {0, 128, nri::DescriptorType::TEXTURE, nri::StageBits::FRAGMENT_SHADER, nri::DescriptorRangeBits::VARIABLE_SIZED_ARRAY | nri::DescriptorRangeBits::PARTIALLY_BOUND};
-
             nri::DescriptorSetDesc descriptorSetDescs[] = {
                 {0, globalDescriptorRange, helper::GetCountOf(globalDescriptorRange)},
-                {1, textureDescriptorRange, helper::GetCountOf(textureDescriptorRange)},
+                textureSetDesc,
             };
 
             nri::PipelineLayoutDesc pipelineLayoutDesc = {};
@@ -257,6 +257,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
             if (deviceDesc.graphicsAPI == nri::GraphicsAPI::D3D12 || deviceDesc.graphicsAPI == nri::GraphicsAPI::METAL)
                 pipelineLayoutDesc.flags = nri::PipelineLayoutBits::ENABLE_DRAW_PARAMETERS_EMULATION;
             NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_GraphicsPipelineLayout));
+            NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[GLOBAL_DESCRIPTOR_SET], GetQueuedFrameNum(), 0));
         }
 
         {
@@ -280,6 +281,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
             pipelineLayoutDesc.descriptorSets = descriptorSetDescs;
             pipelineLayoutDesc.shaderStages = nri::StageBits::COMPUTE_SHADER;
             NRI_ABORT_ON_FAILURE(NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_ComputePipelineLayout));
+            NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[0], 1, 0));
         }
 
         nri::VertexStreamDesc vertexStreamDesc = {};
@@ -372,7 +374,6 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
     }
 
     const uint32_t textureNum = (uint32_t)m_Scene.textures.size();
-    const uint32_t materialNum = (uint32_t)m_Scene.materials.size();
 
     // Textures
     for (const utils::Texture* textureData : m_Scene.textures) {
@@ -599,18 +600,8 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
         m_Descriptors.push_back(m_DepthAttachment);
     }
 
-#define TEST 100
-
     { // Descriptor pool
-        nri::DescriptorPoolDesc descriptorPoolDesc = {};
-        descriptorPoolDesc.descriptorSetMaxNum = materialNum + GetQueuedFrameNum() + 2;
-        descriptorPoolDesc.textureMaxNum = textureNum;
-        descriptorPoolDesc.samplerMaxNum = GetQueuedFrameNum();
-        descriptorPoolDesc.storageStructuredBufferMaxNum = 1 * 2 * TEST;
-        descriptorPoolDesc.storageBufferMaxNum = 1 * 2 * TEST;
-        descriptorPoolDesc.bufferMaxNum = 3 * 2 * TEST;
-        descriptorPoolDesc.structuredBufferMaxNum = 4 * 2 * TEST;
-        descriptorPoolDesc.constantBufferMaxNum = GetQueuedFrameNum();
+        NRI_ABORT_ON_FAILURE(nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, textureSetDesc, 1, textureNum));
         NRI_ABORT_ON_FAILURE(NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_DescriptorPool));
     }
 
