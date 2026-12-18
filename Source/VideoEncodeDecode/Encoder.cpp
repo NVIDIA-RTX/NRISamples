@@ -356,7 +356,7 @@ bool Encoder::ResolveFeedback(nri::VideoEncodeFeedback& feedback, bool& feedback
     return true;
 }
 
-// No feedback: the bitstream buffer is zeroed before each frame, so the payload ends at the last non-zero byte
+// No feedback: the bitstream payload is zeroed before each frame, so it ends at the last non-zero byte
 bool Encoder::ScanFeedback(nri::VideoEncodeFeedback& feedback) {
     NRIInterface& nri = *m_Context.nri;
     const uint8_t* bitstream = (const uint8_t*)nri.MapBuffer(*m_BitstreamBuffer, ENCODED_SLICE_OFFSET, m_Size.bitstreamSize - ENCODED_SLICE_OFFSET);
@@ -445,7 +445,8 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
         return false;
 
     if (!SubmitOneTime(nri, *m_Context.graphicsQueue, [&](nri::CommandBuffer& commandBuffer) {
-            nri.CmdZeroBuffer(commandBuffer, *m_BitstreamBuffer, 0, m_Size.bitstreamSize);
+            // The header copy initializes the reserved prefix; zero only the payload range
+            nri.CmdZeroBuffer(commandBuffer, *m_BitstreamBuffer, ENCODED_SLICE_OFFSET, m_Size.bitstreamSize - ENCODED_SLICE_OFFSET);
             nri.CmdCopyBuffer(commandBuffer, *m_BitstreamBuffer, 0, *m_BitstreamHeaderUploadBuffer, 0, ENCODED_SLICE_OFFSET);
         })) {
         m_Status = std::string("Failed to upload ") + GetCodecName(m_Config.codec) + " Annex-B parameter sets";
