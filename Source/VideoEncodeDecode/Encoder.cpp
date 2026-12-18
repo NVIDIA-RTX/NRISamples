@@ -35,18 +35,23 @@ Encoder::~Encoder() {
 
         if (m_Parameters)
             video.DestroyVideoSessionParameters(m_Parameters);
+
         if (m_Session)
             video.DestroyVideoSession(m_Session);
     }
 
     if (m_ResolvedMetadataReadbackBuffer && m_ResolvedMetadataReadbackBuffer != m_ResolvedMetadataBuffer)
         nri.DestroyBuffer(m_ResolvedMetadataReadbackBuffer);
+
     if (m_ResolvedMetadataBuffer)
         nri.DestroyBuffer(m_ResolvedMetadataBuffer);
+
     if (m_MetadataBuffer)
         nri.DestroyBuffer(m_MetadataBuffer);
+
     if (m_BitstreamBuffer)
         nri.DestroyBuffer(m_BitstreamBuffer);
+
     if (m_BitstreamHeaderUploadBuffer)
         nri.DestroyBuffer(m_BitstreamHeaderUploadBuffer);
 
@@ -70,9 +75,11 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
     sessionDesc.width = m_Size.codedWidth;
     sessionDesc.height = m_Size.codedHeight;
     sessionDesc.maxReferenceNum = m_Config.referenceNum;
+
     if (video.GetVideoCapabilities(*m_Context.device, sessionDesc, m_Capabilities) != nri::Result::SUCCESS || m_Config.referenceNum > m_Capabilities.maxReferenceNum) {
         m_Status = std::string(GetCodecName(m_Config.codec)) + " encode with " + std::to_string(m_Config.referenceNum) + " reference(s) is unsupported";
         m_Unsupported = true;
+
         return false;
     }
 
@@ -82,11 +89,13 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
     if (m_Capabilities.dpbTextureArrayRequired && !useArray) {
         m_Status = "The backend requires DPB texture arrays";
         m_Unsupported = true;
+
         return false;
     }
 
     if (video.CreateVideoSession(*m_Context.device, sessionDesc, m_Session) != nri::Result::SUCCESS) {
         m_Status = std::string("Failed to create ") + GetCodecName(m_Config.codec) + " encode session";
+
         return false;
     }
 
@@ -117,14 +126,16 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
     parametersDesc.h264Parameters = m_Config.codec == SampleCodec::H264 ? &h264Parameters : nullptr;
     parametersDesc.h265Parameters = (m_Config.codec == SampleCodec::H265 && !m_Config.h265DefaultParameters) ? &h265Parameters : nullptr;
     parametersDesc.av1Parameters = m_Config.codec == SampleCodec::AV1 ? &av1Parameters : nullptr;
+
     const nri::Result parametersResult = video.CreateVideoSessionParameters(*m_Context.device, parametersDesc, m_Parameters);
     if (parametersResult != nri::Result::SUCCESS) {
         m_Status = std::string("Failed to create ") + GetCodecName(m_Config.codec) + " encode parameters";
         m_Unsupported = parametersResult == nri::Result::UNSUPPORTED;
+
         return false;
     }
 
-    // The input picture receives NV12 source data before each encode.
+    // The input picture receives NV12 source data before each encode
     nri::TextureDesc textureDesc = {};
     textureDesc.type = nri::TextureType::TEXTURE_2D;
     textureDesc.usage = nri::TextureUsageBits::VIDEO_ENCODE;
@@ -136,8 +147,10 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
     textureDesc.mipNum = 1;
     textureDesc.layerNum = 1;
     textureDesc.videoCodec = GetNriCodec(m_Config.codec);
+
     if (!CreatePictureSlots(nri, video, *m_Context.device, textureDesc, nri::VideoPictureUsage::ENCODE_INPUT, false, 1, "VideoEncodeInput", &m_Input, m_Textures)) {
         m_Status = "Failed to create NV12 encode source";
+
         return false;
     }
 
@@ -145,13 +158,16 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
     textureDesc.usage = nri::TextureUsageBits::VIDEO_ENCODE | nri::TextureUsageBits::VIDEO_REFERENCE_ONLY;
     m_DpbSlotNum = std::max(m_Config.referenceNum + 1, useArray ? m_Capabilities.dpbTextureArrayMinLayerNum : 0u);
     m_DpbSlotNum = std::min(m_DpbSlotNum, MAX_DPB_SLOT_NUM);
+
     if (!CreatePictureSlots(nri, video, *m_Context.device, textureDesc, nri::VideoPictureUsage::ENCODE_REFERENCE, useArray, m_DpbSlotNum, "VideoEncodeDpb", m_Dpb, m_Textures)) {
         m_Status = "Failed to create NV12 reconstructed pictures";
+
         return false;
     }
 
     if (!InitializePictureLayouts(nri, *m_Context.graphicsQueue, m_Textures)) {
         m_Status = "Failed to initialize encode texture layouts";
+
         return false;
     }
 
@@ -173,14 +189,19 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
 
     if (nri.CreateCommittedBuffer(*m_Context.device, nri::MemoryLocation::HOST_UPLOAD, 0.0f, bitstreamHeaderUploadBufferDesc, m_BitstreamHeaderUploadBuffer) != nri::Result::SUCCESS) {
         m_Status = "Failed to create bitstream header upload buffer";
+
         return false;
     }
+
     if (CreateEncodeBitstreamBuffer(nri, *m_Context.device, 0.0f, bitstreamBufferDesc, m_BitstreamBuffer) != nri::Result::SUCCESS) {
         m_Status = "Failed to create encode bitstream buffer";
+
         return false;
     }
+
     if (m_Capabilities.metadataSize && nri.CreateCommittedBuffer(*m_Context.device, nri::MemoryLocation::DEVICE, 0.0f, metadataBufferDesc, m_MetadataBuffer) != nri::Result::SUCCESS) {
         m_Status = "Failed to create encode metadata buffer";
+
         return false;
     }
     {
@@ -188,14 +209,17 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
         if (m_Context.graphicsAPI == nri::GraphicsAPI::VK) {
             if (nri.CreateCommittedBuffer(*m_Context.device, nri::MemoryLocation::HOST_READBACK, 0.0f, resolvedMetadataBufferDesc, m_ResolvedMetadataBuffer) != nri::Result::SUCCESS) {
                 m_Status = "Failed to create resolved encode metadata buffer";
+
                 return false;
             }
             m_ResolvedMetadataReadbackBuffer = m_ResolvedMetadataBuffer;
         } else {
             nri::BufferDesc readbackDesc = {};
             readbackDesc.size = resolvedMetadataBufferDesc.size;
+
             if (nri.CreateCommittedBuffer(*m_Context.device, nri::MemoryLocation::DEVICE, 0.0f, resolvedMetadataBufferDesc, m_ResolvedMetadataBuffer) != nri::Result::SUCCESS || nri.CreateCommittedBuffer(*m_Context.device, nri::MemoryLocation::HOST_READBACK, 0.0f, readbackDesc, m_ResolvedMetadataReadbackBuffer) != nri::Result::SUCCESS) {
                 m_Status = "Failed to create resolved encode metadata buffers";
+
                 return false;
             }
         }
@@ -203,12 +227,14 @@ bool Encoder::Initialize(const VideoContext& context, const VideoConfig& config,
         if (m_UseFeedback && m_Capabilities.encodeFeedbackResolveRequired && nri.GetQueue(*m_Context.device, m_Capabilities.resolvedMetadataQueueType, 0, m_ResolveQueue) != nri::Result::SUCCESS) {
             m_Status = "The resolved metadata queue is unavailable";
             m_Unsupported = true;
+
             return false;
         }
     }
 
     m_Ready = true;
     m_Status = std::string(GetCodecName(m_Config.codec)) + " encoder initialized";
+
     return true;
 }
 
@@ -226,13 +252,16 @@ bool Encoder::UploadHeaders(const FramePlan& plan, std::vector<uint8_t>& headers
             obuDesc.sequence = m_CodecParameters.av1Sequence;
             if (video.WriteVideoAV1ObuHeaders(obuDesc) != nri::Result::SUCCESS || !obuDesc.writtenSize) {
                 m_Status = "Failed to query AV1 OBU headers size";
+
                 return false;
             }
             headers.resize((size_t)obuDesc.writtenSize);
             obuDesc.dst = headers.data();
             obuDesc.dstSize = headers.size();
+
             if (video.WriteVideoAV1ObuHeaders(obuDesc) != nri::Result::SUCCESS) {
                 m_Status = "Failed to build AV1 OBU headers";
+
                 return false;
             }
         } else
@@ -241,10 +270,12 @@ bool Encoder::UploadHeaders(const FramePlan& plan, std::vector<uint8_t>& headers
         void* headerPtr = nri.MapBuffer(*m_BitstreamHeaderUploadBuffer, 0, ENCODED_SLICE_OFFSET);
         if (!headerPtr) {
             m_Status = "Failed to map bitstream header upload buffer";
+
             return false;
         }
         std::memset(headerPtr, 0, (size_t)ENCODED_SLICE_OFFSET);
         nri.UnmapBuffer(*m_BitstreamHeaderUploadBuffer);
+
         return true;
     }
 
@@ -259,20 +290,24 @@ bool Encoder::UploadHeaders(const FramePlan& plan, std::vector<uint8_t>& headers
     std::vector<uint8_t> annexBHeaders;
     if (video.WriteVideoAnnexBParameterSets(annexBDesc) != nri::Result::SUCCESS || annexBDesc.writtenSize == 0 || annexBDesc.writtenSize >= ENCODED_SLICE_OFFSET) {
         m_Status = std::string("Failed to query ") + GetCodecName(m_Config.codec) + " Annex-B parameter-set size";
+
         return false;
     }
 
     annexBHeaders.resize((size_t)annexBDesc.writtenSize);
     annexBDesc.dst = annexBHeaders.data();
     annexBDesc.dstSize = annexBHeaders.size();
+
     if (video.WriteVideoAnnexBParameterSets(annexBDesc) != nri::Result::SUCCESS) {
         m_Status = std::string("Failed to build ") + GetCodecName(m_Config.codec) + " Annex-B parameter sets";
+
         return false;
     }
 
     void* headerPtr = nri.MapBuffer(*m_BitstreamHeaderUploadBuffer, 0, ENCODED_SLICE_OFFSET);
     if (!headerPtr) {
         m_Status = "Failed to map bitstream header upload buffer";
+
         return false;
     }
     std::memset(headerPtr, 0, (size_t)ENCODED_SLICE_OFFSET);
@@ -281,6 +316,7 @@ bool Encoder::UploadHeaders(const FramePlan& plan, std::vector<uint8_t>& headers
 
     if (isKeyFrame)
         headers = annexBHeaders;
+
     return true;
 }
 
@@ -296,6 +332,7 @@ bool Encoder::ResolveFeedback(nri::VideoEncodeFeedback& feedback, bool& feedback
                 uint32_t bufferBarrierNum = 0;
                 bufferBarriers[bufferBarrierNum].buffer = m_ResolvedMetadataBuffer;
                 bufferBarriers[bufferBarrierNum++].after = m_Capabilities.resolvedMetadataState;
+
                 if (onEncodeQueue && m_MetadataBuffer) {
                     bufferBarriers[bufferBarrierNum].buffer = m_MetadataBuffer;
                     bufferBarriers[bufferBarrierNum++].after = {nri::AccessBits::VIDEO_ENCODE_READ, nri::StageBits::VIDEO_ENCODE};
@@ -314,6 +351,7 @@ bool Encoder::ResolveFeedback(nri::VideoEncodeFeedback& feedback, bool& feedback
                 nri.CmdBarrier(commandBuffer, barrierDesc);
             })) {
             m_Status = "Encode feedback resolve submission failed";
+
             return false;
         }
     }
@@ -334,6 +372,7 @@ bool Encoder::ResolveFeedback(nri::VideoEncodeFeedback& feedback, bool& feedback
                     nri.CmdBarrier(commandBuffer, barrierDesc);
 
                     nri.CmdCopyBuffer(commandBuffer, *m_ResolvedMetadataReadbackBuffer, 0, *m_ResolvedMetadataBuffer, 0, nri.GetBufferDesc(*m_ResolvedMetadataBuffer).size);
+
                     for (nri::BufferBarrierDesc& bufferBarrier : bufferBarriers) {
                         bufferBarrier.before = bufferBarrier.after;
                         bufferBarrier.after = {};
@@ -341,6 +380,7 @@ bool Encoder::ResolveFeedback(nri::VideoEncodeFeedback& feedback, bool& feedback
                     nri.CmdBarrier(commandBuffer, barrierDesc);
                 })) {
                 m_Status = "Encode feedback readback submission failed";
+
                 return false;
             }
         }
@@ -349,10 +389,12 @@ bool Encoder::ResolveFeedback(nri::VideoEncodeFeedback& feedback, bool& feedback
     const nri::Result result = video.GetVideoEncodeFeedback(*m_Session, *m_ResolvedMetadataReadbackBuffer, 0, feedback);
     if (result != nri::Result::SUCCESS) {
         m_Status = result == nri::Result::UNSUPPORTED ? std::string(GetCodecName(m_Config.codec)) + " encode metadata feedback is unsupported" : "Failed to read resolved encode metadata";
+
         return false;
     }
 
     feedbackResolved = true;
+
     return true;
 }
 
@@ -362,6 +404,7 @@ bool Encoder::ScanFeedback(nri::VideoEncodeFeedback& feedback) {
     const uint8_t* bitstream = (const uint8_t*)nri.MapBuffer(*m_BitstreamBuffer, ENCODED_SLICE_OFFSET, m_Size.bitstreamSize - ENCODED_SLICE_OFFSET);
     if (!bitstream) {
         m_Status = "Failed to map the encode bitstream";
+
         return false;
     }
 
@@ -373,6 +416,7 @@ bool Encoder::ScanFeedback(nri::VideoEncodeFeedback& feedback) {
     feedback = {};
     feedback.encodedBitstreamWrittenBytes = size;
     feedback.writtenSubregionNum = 1;
+
     return true;
 }
 
@@ -398,6 +442,7 @@ bool Encoder::BuildAv1DecodeInfo(EncodedFrame& frame, const nri::VideoEncodePict
         // Submitted descriptions only, no payload header
         metadataResult = video.GetVideoAV1EncodeDecodeInfo(*m_Session, *m_ResolvedMetadataReadbackBuffer, 0, av1InfoDesc, frame.av1DecodeInfo);
         result = metadataResult;
+
         if (result == nri::Result::UNSUPPORTED)
             frame.av1MetadataUnsupported = true;
     }
@@ -413,16 +458,19 @@ bool Encoder::BuildAv1DecodeInfo(EncodedFrame& frame, const nri::VideoEncodePict
         // metadata path stays a failure, even if the payload header fallback is unsupported
         m_Unsupported = result == nri::Result::UNSUPPORTED && metadataResult == nri::Result::UNSUPPORTED;
         m_Status = m_Unsupported ? "AV1 decode metadata is unsupported for this configuration" : "Failed to prepare AV1 decode metadata";
+
         return false;
     }
 
     frame.hasAv1DecodeInfo = true;
+
     return true;
 }
 
 bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
     if (!m_Ready || !request.nv12Buffer || !request.nv12Layout) {
         m_Status = std::string(GetCodecName(m_Config.codec)) + " encoder is not ready";
+
         return false;
     }
 
@@ -438,6 +486,7 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
     // Copy the NV12 planes before the encode queue reads the picture
     if (!CopyNv12BufferToTexture(nri, *m_Context.graphicsQueue, *request.nv12Layout, *request.nv12Buffer, request.nv12BufferState, m_Input, request.nv12Width, request.nv12Height)) {
         m_Status = "Failed to upload NV12 source to video texture";
+
         return false;
     }
 
@@ -450,6 +499,7 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
             nri.CmdCopyBuffer(commandBuffer, *m_BitstreamBuffer, 0, *m_BitstreamHeaderUploadBuffer, 0, ENCODED_SLICE_OFFSET);
         })) {
         m_Status = std::string("Failed to upload ") + GetCodecName(m_Config.codec) + " Annex-B parameter sets";
+
         return false;
     }
 
@@ -460,6 +510,7 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
     PlanReference orderedReferences[MAX_REFERENCE_NUM] = {};
     for (uint32_t i = 0; i < plan.referenceNum; i++)
         orderedReferences[i] = plan.references[plan.reverseReferenceOrder ? plan.referenceNum - 1 - i : i];
+
     for (uint32_t i = 0; i < plan.referenceNum; i++) {
         const PlanReference& reference = orderedReferences[i];
         references[i] = {m_Dpb[reference.slot].picture, reference.slot};
@@ -614,13 +665,16 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
     };
 
     addPicture(&m_Input, nri::VideoPictureRole::ENCODE_INPUT);
+
     if (reconstructed)
         addPicture(reconstructed, nri::VideoPictureRole::ENCODE_RECONSTRUCTED);
+
     for (uint32_t i = 0; i < plan.referenceNum; i++)
         addPicture(&m_Dpb[plan.references[i].slot], nri::VideoPictureRole::ENCODE_REFERENCE);
 
     if (!statesOk) {
         m_Status = "Failed to query video encode picture states";
+
         return false;
     }
 
@@ -634,6 +688,7 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
                 bufferBarriers[bufferBarrierNum].buffer = m_MetadataBuffer;
                 bufferBarriers[bufferBarrierNum++].after = {nri::AccessBits::VIDEO_ENCODE_WRITE, nri::StageBits::VIDEO_ENCODE};
             }
+
             if (resolveInEncode) {
                 bufferBarriers[bufferBarrierNum].buffer = m_ResolvedMetadataBuffer;
                 bufferBarriers[bufferBarrierNum++].after = m_Capabilities.resolvedMetadataState;
@@ -668,8 +723,10 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
             nri.CmdBarrier(commandBuffer, barrierDesc);
         })) {
         m_Status = std::string(GetCodecName(m_Config.codec)) + " encode submission failed";
+
         return false;
     }
+
     for (uint32_t i = 0; i < pictureNum; i++)
         ApplyVideoPictureState(*pictures[i], states[i]);
 
@@ -685,6 +742,7 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
         std::snprintf(message, sizeof(message), "Encoder returned errorFlags=0x%llX bytes=%llu",
             (unsigned long long)frame.feedback.errorFlags, (unsigned long long)frame.feedback.encodedBitstreamWrittenBytes);
         m_Status = message;
+
         return false;
     }
 
@@ -693,12 +751,14 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
     const uint64_t payloadSize = frame.feedback.encodedBitstreamWrittenBytes;
     if (payloadOffset > m_Size.bitstreamSize || payloadSize > m_Size.bitstreamSize - payloadOffset) {
         m_Status = "Encoded bitstream range exceeds the bitstream buffer";
+
         return false;
     }
 
     const uint8_t* payload = (const uint8_t*)nri.MapBuffer(*m_BitstreamBuffer, payloadOffset, payloadSize);
     if (!payload) {
         m_Status = "Failed to map the encode bitstream";
+
         return false;
     }
     frame.payload.assign(payload, payload + payloadSize);
@@ -710,6 +770,7 @@ bool Encoder::Encode(const EncodeRequest& request, EncodedFrame& frame) {
     }
 
     m_Status = std::string(GetCodecName(m_Config.codec)) + " encode complete";
+
     return true;
 }
 

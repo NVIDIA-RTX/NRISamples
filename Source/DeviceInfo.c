@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Enumerate adapters and print their capabilities through the C interface.
+// Enumerate adapters and print their capabilities through the C interface
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -134,6 +134,7 @@ int main(int argc, char** argv) {
                 .callbackInterface.MessageCallback = IgnoreMessage,
             },
             &device);
+
         if (result != NriResult_SUCCESS) {
             printf("\n\t'%s' device creation failed\n", nriGetGraphicsAPIString(graphicsAPI));
             continue;

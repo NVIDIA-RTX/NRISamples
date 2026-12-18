@@ -9,7 +9,7 @@ NRI_FORMAT("rgba8") NRI_RESOURCE(RWTexture2D<float4>, g_DecodePreview, u, 2, 0);
 static const uint OP_GENERATE_PATTERN = 0u;
 static const uint OP_NV12_TO_PREVIEW = 1u;
 
-// Matches PatternConstants in VideoEncodeDecode.cpp; offsets and pitches are in bytes.
+// Matches PatternConstants in VideoEncodeDecode.cpp; offsets and pitches are in bytes
 struct PatternRootConstants {
     uint width;
     uint height;
@@ -60,13 +60,13 @@ float3 MakePatternColor(float2 normalizedPixelPos, float time, uint frameIndex) 
     const float detail = g_Pattern.detailStrength;
     const float detail01 = saturate(detail);
 
-    // Broad gradients reveal banding and color drift.
+    // Broad gradients reveal banding and color drift
     const float lumaRamp = fx;
     const float verticalRamp = fy;
     const float radialFalloff = saturate(1.0f - radius * 1.45f);
     float3 color = lerp(float3(lumaRamp, lumaRamp, lumaRamp), float3(0.12f + 0.78f * lumaRamp, 0.10f + 0.72f * verticalRamp, 0.18f + 0.62f * radialFalloff), 0.42f);
 
-    // Top-left: clean grayscale and chroma ramps for banding/chroma subsampling.
+    // Top-left: clean grayscale and chroma ramps for banding/chroma subsampling
     const float rampPanel = RectMask(normalizedPixelPos, float2(0.035f, 0.055f), float2(0.325f, 0.390f), 0.006f);
     const float graySteps = floor(fx * 32.0f) / 31.0f;
     const float smoothGray = saturate((fx - 0.035f) / 0.290f);
@@ -75,14 +75,14 @@ float3 MakePatternColor(float2 normalizedPixelPos, float time, uint frameIndex) 
     color = lerp(color, rampColor, rampPanel);
     color = lerp(color, float3(graySteps, graySteps, graySteps), rampPanel * (1.0f - panelSplit) * 0.28f * detail01);
 
-    // Center: moving edges and rings reveal ringing and block boundaries.
+    // Center: moving edges and rings reveal ringing and block boundaries
     const float edgePanel = RectMask(normalizedPixelPos, float2(0.365f, 0.070f), float2(0.665f, 0.610f), 0.006f);
     const float edge = smoothstep(-0.004f, 0.004f, (fx - 0.515f) + (fy - 0.33f) * 0.82f + sin(t * 0.7f) * 0.085f);
     const float rings = sin((radius * 20.0f - t * 0.75f) * 6.283185307179586f) * 0.5f + 0.5f;
     const float3 edgeColor = lerp(float3(0.04f, 0.06f, 0.08f), float3(0.92f, 0.90f, 0.84f), edge);
     color = lerp(color, lerp(edgeColor, float3(rings, rings * 0.65f, 1.0f - rings), 0.22f), edgePanel);
 
-    // Right: fine patterns reveal luma blur and chroma bleed.
+    // Right: fine patterns reveal luma blur and chroma bleed
     const float detailPanel = RectMask(normalizedPixelPos, float2(0.700f, 0.070f), float2(0.965f, 0.610f), 0.006f);
     const float2 detailUv = saturate((normalizedPixelPos - float2(0.700f, 0.070f)) / float2(0.265f, 0.540f));
     const float barFreq = lerp(10.0f, 28.0f, detail01);
@@ -93,7 +93,7 @@ float3 MakePatternColor(float2 normalizedPixelPos, float time, uint frameIndex) 
     const float3 wedgeColor = lerp(softBars, float3(0.18f, 0.22f, 0.26f), diagonalWedge * 0.28f * detail01);
     color = lerp(color, wedgeColor, detailPanel);
 
-    // Bottom: a moving marker and alternating brightness reveal temporal discontinuities.
+    // Bottom: a moving marker and alternating brightness reveal temporal discontinuities
     const float motionPanel = RectMask(normalizedPixelPos, float2(0.035f, 0.665f), float2(0.965f, 0.935f), 0.006f);
     const float wheel = frac(fx * 1.75f + t * 0.10f);
     const float markerX = frac(t * 0.16f);
@@ -113,7 +113,7 @@ uint ClampToByte(float v) {
     return (v <= 0.0f) ? 0u : (v >= 255.0f ? 255u : uint(v));
 }
 
-// Limited-range BT.601 conversion for the NV12 preview.
+// Limited-range BT.601 conversion for the NV12 preview
 uint RGBToY(uint3 rgb) {
     return ClampToByte(16.0f + 0.257f * float(rgb.x) + 0.504f * float(rgb.y) + 0.098f * float(rgb.z));
 }
@@ -171,10 +171,9 @@ void StorePreview(uint2 pixel, float4 color) {
 }
 
 // During pattern generation, one invocation owns four luma bytes. Even rows write two UV pairs,
-// averaging each 2x2 block so no invocations share a 32-bit buffer write.
+// averaging each 2x2 block so no invocations share a 32-bit buffer write
 [numthreads(1, 1, 1)]
-void main(uint3 dispatchThreadID : SV_DispatchThreadID)
-{
+void main(uint3 dispatchThreadID : SV_DispatchThreadID) {
     const uint blockX = dispatchThreadID.x * 4u;
     const uint y = dispatchThreadID.y;
 
@@ -245,7 +244,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 
             const float3 decodedRgb = YuvToRgb(yValue, uValue, vValue);
             if (g_Pattern.showDifference != 0u) {
-                // Compare against the same NV12 conversion to isolate codec error.
+                // Compare against the same NV12 conversion to isolate codec error
                 const float3 sourceRgb = LoadPatternNv12Rgb(px, y);
                 const float3 diffRgb = saturate(abs(sourceRgb - decodedRgb) * g_Pattern.diffStrength);
                 StorePreview(uint2(px, y), float4(diffRgb, 1.0f));

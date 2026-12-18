@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Compare attachment resolves with explicit resolves of a multisampled render target.
+// Compare attachment resolves with explicit resolves of a multisampled render target
 
 #include "NRIFramework.h"
 
@@ -215,6 +215,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -655,7 +656,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 NRI.CmdBarrier(*commandBuffer, barrierGroup);
             }
 
-            // Explicit resolve needs the multisampled contents stored by the render pass.
+            // Explicit resolve needs the multisampled contents stored by the render pass
             NRI.CmdResolveTexture(*commandBuffer, *swapChainTexture.texture, nullptr, *m_TextureMsaa, nullptr, m_ResolveOp);
         }
 

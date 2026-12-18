@@ -24,6 +24,7 @@ Decoder::~Decoder() {
 
         if (m_Parameters)
             video.DestroyVideoSessionParameters(m_Parameters);
+
         if (m_Session)
             video.DestroyVideoSession(m_Session);
     }
@@ -52,9 +53,11 @@ bool Decoder::Initialize(const VideoContext& context, const VideoConfig& config,
     sessionDesc.height = m_Size.codedHeight;
     sessionDesc.maxReferenceNum = m_Config.referenceNum;
     sessionDesc.av1FilmGrain = m_Config.av1FilmGrain;
+
     if (video.GetVideoCapabilities(*m_Context.device, sessionDesc, m_Capabilities) != nri::Result::SUCCESS || m_Config.referenceNum > m_Capabilities.maxReferenceNum) {
         m_Status = std::string(GetCodecName(m_Config.codec)) + " decode with " + std::to_string(m_Config.referenceNum) + " reference(s) is unsupported";
         m_Unsupported = true;
+
         return false;
     }
 
@@ -62,6 +65,7 @@ bool Decoder::Initialize(const VideoContext& context, const VideoConfig& config,
     // Film grain goes to a distinct output, the DPB keeps the picture without it. If distinct mode isn't advertised (VK), it's
     // allowed only for pictures applying film grain: the DPB coincides with the output of the other pictures
     m_IsFilmGrainOutputOnly = m_Config.av1FilmGrain && !m_Capabilities.decodeDpbAndOutputDistinct;
+
     if (m_Config.av1FilmGrain)
         m_IsDistinct = !m_IsFilmGrainOutputOnly;
     else if (m_Config.decodeDpb == DecodeDpbMode::COINCIDE)
@@ -74,12 +78,14 @@ bool Decoder::Initialize(const VideoContext& context, const VideoConfig& config,
     if (m_IsDistinct ? !m_Capabilities.decodeDpbAndOutputDistinct : !m_Capabilities.decodeDpbAndOutputCoincide) {
         m_Status = std::string("Decode DPB and output ") + (m_IsDistinct ? "distinct" : "coincide") + " mode is unsupported";
         m_Unsupported = true;
+
         return false;
     }
 
     if (!(m_Capabilities.decodeBitstreamSourceMask & nri::VideoDecodeBitstreamSourceBits::BUFFER)) {
         m_Status = "Decode from a bitstream buffer is unsupported";
         m_Unsupported = true;
+
         return false;
     }
 
@@ -87,11 +93,13 @@ bool Decoder::Initialize(const VideoContext& context, const VideoConfig& config,
     if (m_Capabilities.dpbTextureArrayRequired && !useArray) {
         m_Status = "The backend requires DPB texture arrays";
         m_Unsupported = true;
+
         return false;
     }
 
     if (video.CreateVideoSession(*m_Context.device, sessionDesc, m_Session) != nri::Result::SUCCESS) {
         m_Status = std::string("Failed to create ") + GetCodecName(m_Config.codec) + " decode session";
+
         return false;
     }
 
@@ -122,8 +130,10 @@ bool Decoder::Initialize(const VideoContext& context, const VideoConfig& config,
     parametersDesc.h264Parameters = m_Config.codec == SampleCodec::H264 ? &h264Parameters : nullptr;
     parametersDesc.h265Parameters = m_Config.codec == SampleCodec::H265 ? &h265Parameters : nullptr;
     parametersDesc.av1Parameters = m_Config.codec == SampleCodec::AV1 ? &av1Parameters : nullptr;
+
     if (video.CreateVideoSessionParameters(*m_Context.device, parametersDesc, m_Parameters) != nri::Result::SUCCESS) {
         m_Status = std::string("Failed to create ") + GetCodecName(m_Config.codec) + " decode parameters";
+
         return false;
     }
 
@@ -161,29 +171,35 @@ bool Decoder::Initialize(const VideoContext& context, const VideoConfig& config,
 
     if (!isCreated) {
         m_Status = "Failed to create NV12 decode pictures";
+
         return false;
     }
 
     if (!InitializePictureLayouts(nri, *m_Context.graphicsQueue, m_Textures)) {
         m_Status = "Failed to initialize decode texture layouts";
+
         return false;
     }
 
     nri::BufferDesc decodeBitstreamBufferDesc = {};
     decodeBitstreamBufferDesc.size = m_Size.bitstreamSize;
     decodeBitstreamBufferDesc.usage = nri::BufferUsageBits::VIDEO_DECODE;
+
     if (CreateDecodeBitstreamBuffer(nri, *m_Context.device, 0.0f, decodeBitstreamBufferDesc, m_DecodeBitstreamBuffer) != nri::Result::SUCCESS) {
         m_Status = "Failed to create decode bitstream buffer";
+
         return false;
     }
 
     m_Ready = true;
     m_Status = std::string(GetCodecName(m_Config.codec)) + " decoder initialized";
+
     return true;
 }
 
 bool Decoder::WriteAnnexBEndOfStream(std::vector<uint8_t>& annexBEndOfStream) {
     annexBEndOfStream.clear();
+
     if (m_Config.codec == SampleCodec::AV1)
         return true;
 
@@ -192,14 +208,17 @@ bool Decoder::WriteAnnexBEndOfStream(std::vector<uint8_t>& annexBEndOfStream) {
     annexBDesc.codec = GetNriCodec(m_Config.codec);
     if (video.WriteVideoAnnexBEndOfStream(annexBDesc) != nri::Result::SUCCESS || annexBDesc.writtenSize == 0) {
         m_Status = std::string("Failed to query ") + GetCodecName(m_Config.codec) + " Annex-B end-of-stream size";
+
         return false;
     }
 
     annexBEndOfStream.resize((size_t)annexBDesc.writtenSize);
     annexBDesc.dst = annexBEndOfStream.data();
     annexBDesc.dstSize = annexBEndOfStream.size();
+
     if (video.WriteVideoAnnexBEndOfStream(annexBDesc) != nri::Result::SUCCESS) {
         m_Status = std::string("Failed to build ") + GetCodecName(m_Config.codec) + " Annex-B end-of-stream marker";
+
         return false;
     }
 
@@ -221,13 +240,16 @@ bool Decoder::BuildDecodeBitstream(const EncodedFrame& frame, uint64_t& decodeBi
         annexBDesc.h265Pps = &m_CodecParameters.h265Pps;
         if (video.WriteVideoAnnexBParameterSets(annexBDesc) != nri::Result::SUCCESS || annexBDesc.writtenSize == 0 || annexBDesc.writtenSize >= ENCODED_SLICE_OFFSET) {
             m_Status = std::string("Failed to query ") + GetCodecName(m_Config.codec) + " Annex-B parameter-set size";
+
             return false;
         }
         annexBHeaders.resize((size_t)annexBDesc.writtenSize);
         annexBDesc.dst = annexBHeaders.data();
         annexBDesc.dstSize = annexBHeaders.size();
+
         if (video.WriteVideoAnnexBParameterSets(annexBDesc) != nri::Result::SUCCESS) {
             m_Status = std::string("Failed to build ") + GetCodecName(m_Config.codec) + " Annex-B parameter sets";
+
             return false;
         }
     }
@@ -235,40 +257,47 @@ bool Decoder::BuildDecodeBitstream(const EncodedFrame& frame, uint64_t& decodeBi
     std::vector<uint8_t> annexBEndOfStream;
     if (!WriteAnnexBEndOfStream(annexBEndOfStream))
         return false;
+
     if (m_Context.graphicsAPI == nri::GraphicsAPI::VK)
         annexBEndOfStream.clear();
 
     const nri::VideoAV1EncodeDecodeInfo* av1DecodeInfo = frame.hasAv1DecodeInfo ? &frame.av1DecodeInfo : nullptr;
     const uint64_t encodedPayloadSkip = av1DecodeInfo ? av1DecodeInfo->bitstreamOffset : 0;
     const uint64_t encodedPayloadBytes = av1DecodeInfo ? av1DecodeInfo->bitstreamSize : frame.payload.size() - encodedPayloadSkip;
-    // H.26x needs parameter sets before the payload; AV1 metadata already identifies the payload range.
+    // H.26x needs parameter sets before the payload; AV1 metadata already identifies the payload range
     const uint64_t decodeSliceOffset = annexBHeaders.size();
     pictureOffset = (uint32_t)decodeSliceOffset;
     const uint64_t decodeBitstreamSize = AlignUp(decodeSliceOffset + encodedPayloadBytes + annexBEndOfStream.size(), m_Size.decodeBitstreamSizeAlignment);
     if (encodedPayloadSkip + encodedPayloadBytes > frame.payload.size() || decodeBitstreamSize > m_Size.bitstreamSize) {
         m_Status = std::string("Encoded ") + GetCodecName(m_Config.codec) + " bitstream exceeded decode buffer size";
+
         return false;
     }
 
     uint8_t* decodeBitstream = (uint8_t*)nri.MapBuffer(*m_DecodeBitstreamBuffer, 0, decodeBitstreamSize);
     if (!decodeBitstream) {
         m_Status = std::string("Failed to map exact ") + GetCodecName(m_Config.codec) + " decode bitstream";
+
         return false;
     }
     std::memset(decodeBitstream, 0, (size_t)decodeBitstreamSize);
+
     if (!annexBHeaders.empty())
         std::memcpy(decodeBitstream, annexBHeaders.data(), annexBHeaders.size());
     std::memcpy(decodeBitstream + decodeSliceOffset, frame.payload.data() + encodedPayloadSkip, (size_t)encodedPayloadBytes);
+
     if (!annexBEndOfStream.empty())
         std::memcpy(decodeBitstream + decodeSliceOffset + encodedPayloadBytes, annexBEndOfStream.data(), annexBEndOfStream.size());
     decodeBitstreamRange = decodeBitstreamSize;
     nri.UnmapBuffer(*m_DecodeBitstreamBuffer);
+
     return true;
 }
 
 bool Decoder::Decode(const DecodeRequest& request, DecodedFrame& decodedFrame) {
     if (!m_Ready || !request.frame || !request.nv12ReadbackBuffer || !request.nv12Layout) {
         m_Status = std::string(GetCodecName(m_Config.codec)) + " decoder is not ready";
+
         return false;
     }
 
@@ -299,6 +328,7 @@ bool Decoder::Decode(const DecodeRequest& request, DecodedFrame& decodedFrame) {
     nri::VideoH265ReferenceDesc h265References[MAX_REFERENCE_NUM] = {};
     for (uint32_t i = 0; i < plan.referenceNum; i++)
         orderedReferences[i] = plan.references[plan.reverseDecodeReferenceOrder ? plan.referenceNum - 1 - i : i];
+
     for (uint32_t i = 0; i < plan.referenceNum; i++) {
         const PlanReference& reference = orderedReferences[i];
         references[i] = {m_Dpb[reference.slot].picture, reference.slot};
@@ -356,9 +386,11 @@ bool Decoder::Decode(const DecodeRequest& request, DecodedFrame& decodedFrame) {
         av1Info.tileLayout.heightInSuperblocksMinus1 = av1Info.heightInSuperblocksMinus1;
         if (av1Info.picture.references && av1Info.picture.referenceNum)
             av1Info.picture.references = av1Info.references;
+
         if (!isKeyFrame) {
             av1DecodeOrderHints[0] = frame.hasAv1SavedOrderHints ? av1Info.picture.orderHint : 0;
             av1Info.picture.orderHints = av1DecodeOrderHints;
+
             for (uint32_t i = 0; i < av1Info.picture.referenceNum && i < helper::GetCountOf(av1Info.references); i++)
                 av1Info.references[i].savedOrderHints = frame.hasAv1SavedOrderHints ? frame.av1SavedOrderHints[av1Info.references[i].slot % MAX_DPB_SLOT_NUM] : av1DecodeOrderHints;
         }
@@ -387,16 +419,19 @@ bool Decoder::Decode(const DecodeRequest& request, DecodedFrame& decodedFrame) {
         statesOk = statesOk && video.GetVideoPictureState(*slot->picture, role, states[pictureNum]) == nri::Result::SUCCESS;
         pictures[pictureNum++] = slot;
     };
+
     if (isDistinct) {
         addPicture(&m_Output, nri::VideoPictureRole::DECODE_OUTPUT);
         addPicture(&setup, nri::VideoPictureRole::DECODE_SETUP);
     } else
         addPicture(&setup, nri::VideoPictureRole::DECODE_OUTPUT_AND_SETUP);
+
     for (uint32_t i = 0; i < plan.referenceNum; i++)
         addPicture(&m_Dpb[plan.references[i].slot], nri::VideoPictureRole::DECODE_REFERENCE);
 
     if (!statesOk) {
         m_Status = "Failed to query video decode picture states";
+
         return false;
     }
 
@@ -431,8 +466,10 @@ bool Decoder::Decode(const DecodeRequest& request, DecodedFrame& decodedFrame) {
             nri.CmdBarrier(commandBuffer, barrierDesc);
         })) {
         m_Status = std::string(GetCodecName(m_Config.codec)) + " decode submission failed";
+
         return false;
     }
+
     for (uint32_t i = 0; i < pictureNum; i++)
         ApplyVideoPictureState(*pictures[i], states[i]);
 
@@ -483,6 +520,7 @@ bool Decoder::Decode(const DecodeRequest& request, DecodedFrame& decodedFrame) {
             output.consumerState = textureBarrier.after;
         })) {
         m_Status = "Failed to copy decoded NV12";
+
         return false;
     }
 
@@ -493,6 +531,7 @@ bool Decoder::Decode(const DecodeRequest& request, DecodedFrame& decodedFrame) {
     char message[128] = {};
     std::snprintf(message, sizeof(message), "%s decode complete, encoded %llu bytes", GetCodecName(m_Config.codec), (unsigned long long)frame.feedback.encodedBitstreamWrittenBytes);
     m_Status = message;
+
     return true;
 }
 

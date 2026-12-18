@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Draw a textured triangle with indexed geometry, per-frame constants, and optional multiview rendering.
+// Draw a textured triangle with indexed geometry, per-frame constants, and optional multiview rendering
 
 #include "NRIFramework.h"
 
@@ -256,6 +256,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -359,6 +360,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
         double t0 = m_Timer.GetTimeStamp();
         NRI_ABORT_ON_FAILURE(NRI.CreateGraphicsPipeline(*m_Device, graphicsPipelineDesc, m_Pipeline));
+
         double t1 = m_Timer.GetTimeStamp();
         printf("CreateGraphicsPipeline (main) took %.3f ms\n", t1 - t0);
 
@@ -369,6 +371,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
             double t2 = m_Timer.GetTimeStamp();
             NRI_ABORT_ON_FAILURE(NRI.CreateGraphicsPipeline(*m_Device, graphicsPipelineDesc, m_PipelineMultiview));
+
             double t3 = m_Timer.GetTimeStamp();
             printf("CreateGraphicsPipeline (multiview) took %.3f ms\n", t3 - t2);
         }
@@ -568,7 +571,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         barrierDesc.textures = &textureBarriers;
         NRI.CmdBarrier(*commandBuffer, barrierDesc);
 
-        // A nonzero view mask broadcasts draws to the selected views.
+        // A nonzero view mask broadcasts draws to the selected views
         nri::AttachmentDesc colorAttachmentDesc = {};
         colorAttachmentDesc.descriptor = swapChainTexture.colorAttachment;
 

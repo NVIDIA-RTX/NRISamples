@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Write a G-buffer attachment, then read it in a second draw within the same rendering scope.
+// Write a G-buffer attachment, then read it in a second draw within the same rendering scope
 
 #include "NRIFramework.h"
 
@@ -182,6 +182,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -432,7 +433,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
                 NRI.CmdDraw(*commandBuffer, {4, 1, 0, 0});
             }
 
-            { // Make G-buffer writes visible to the input attachment read without changing layouts.
+            { // Make G-buffer writes visible to the input attachment read without changing layouts
                 nri::TextureBarrierDesc textureBarrier = {};
                 textureBarrier.texture = m_Gbuffer;
                 textureBarrier.before = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::INPUT_ATTACHMENT, nri::StageBits::COLOR_ATTACHMENT};

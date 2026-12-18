@@ -6,7 +6,7 @@
 #include "Encoder.h"
 
 #if NRISAMPLES_ENABLE_AV1_FILE_DECODING
-// External file decoding is developer-only: the public AV1 helper requires an encode session.
+// External file decoding is developer-only: the public AV1 helper requires an encode session
 #    include "SharedVideo.h"
 #endif
 
@@ -90,6 +90,7 @@ uint32_t GetReorderNum(const std::vector<FramePlan>& plans) {
             delayedPictureNum += plans[j].displayIndex > plans[i].displayIndex;
         reorderNum = std::max(reorderNum, delayedPictureNum);
     }
+
     return reorderNum;
 }
 
@@ -111,13 +112,16 @@ std::vector<FramePlan> BuildFramePlans(const VideoConfig& config, const std::str
     auto getKind = [&](uint32_t displayIndex) {
         if (displayIndex == 0 || (idrPeriod && (displayIndex % idrPeriod) == 0))
             return 'I';
+
         if (gop.empty())
             return 'P';
         char kind = gop[(displayIndex - 1) % gop.size()];
         if (kind == 'B' && isAv1)
             kind = 'p';
+
         if (kind == 'p' && !isAv1)
             kind = 'P'; // H.264/H.265: only B pictures are non-reference (the backend marks them by the frame type)
+
         return kind;
     };
 
@@ -150,6 +154,7 @@ std::vector<FramePlan> BuildFramePlans(const VideoConfig& config, const std::str
             reference.orderHint = entry.orderHint;
             reference.type = entry.type;
             reference.listIndex = listIndex;
+
             return reference;
         };
 
@@ -196,6 +201,7 @@ std::vector<FramePlan> BuildFramePlans(const VideoConfig& config, const std::str
                     if (plan.references[i].slot == entry.slot)
                         return false;
                 }
+
                 return true;
             }),
                 dpb.end());
@@ -214,6 +220,7 @@ std::vector<FramePlan> BuildFramePlans(const VideoConfig& config, const std::str
             entry.type = plan.type;
 
             dpb.push_back(entry);
+
             if (dpb.size() > referenceNum)
                 dpb.erase(dpb.begin());
 
@@ -241,8 +248,9 @@ std::vector<FramePlan> BuildFramePlans(const VideoConfig& config, const std::str
             continue;
         }
 
-        // Submit the future reference before the B pictures that depend on it.
+        // Submit the future reference before the B pictures that depend on it
         emit(displayIndex, kind);
+
         for (uint32_t pending : pendingB)
             emit(pending, 'B');
 
@@ -286,6 +294,7 @@ bool QueryVideoSize(const VideoContext& context, const VideoConfig& config, Vide
 
     if (!encodeCapabilities.pictureAccessGranularityWidth || !encodeCapabilities.pictureAccessGranularityHeight || !decodeCapabilities.pictureAccessGranularityWidth || !decodeCapabilities.pictureAccessGranularityHeight) {
         status = std::string(GetCodecName(config.codec)) + " encode or decode is unsupported";
+
         return false;
     }
 
@@ -296,6 +305,7 @@ bool QueryVideoSize(const VideoContext& context, const VideoConfig& config, Vide
 
     if ((encodeCapabilities.widthMax && codedWidth > encodeCapabilities.widthMax) || (decodeCapabilities.widthMax && codedWidth > decodeCapabilities.widthMax) || (encodeCapabilities.heightMax && codedHeight > encodeCapabilities.heightMax) || (decodeCapabilities.heightMax && codedHeight > decodeCapabilities.heightMax)) {
         status = std::string(GetCodecName(config.codec)) + " coded video size " + std::to_string(codedWidth) + "x" + std::to_string(codedHeight) + " exceeds backend capabilities";
+
         return false;
     }
 
@@ -303,8 +313,10 @@ bool QueryVideoSize(const VideoContext& context, const VideoConfig& config, Vide
     encodeSessionDesc.height = codedHeight;
     decodeSessionDesc.width = codedWidth;
     decodeSessionDesc.height = codedHeight;
+
     if (video.GetVideoCapabilities(*context.device, encodeSessionDesc, encodeCapabilities) != nri::Result::SUCCESS || video.GetVideoCapabilities(*context.device, decodeSessionDesc, decodeCapabilities) != nri::Result::SUCCESS) {
         status = std::string(GetCodecName(config.codec)) + " coded video size " + std::to_string(codedWidth) + "x" + std::to_string(codedHeight) + " is unsupported";
+
         return false;
     }
 
@@ -320,10 +332,12 @@ bool QueryVideoSize(const VideoContext& context, const VideoConfig& config, Vide
 
     if ((ENCODED_SLICE_OFFSET % size.bitstreamOffsetAlignment) != 0 || ((size.bitstreamSize - ENCODED_SLICE_OFFSET) % size.bitstreamSizeAlignment) != 0) {
         status = "Encode bitstream alignment is not satisfiable";
+
         return false;
     }
 
     isUnsupported = false;
+
     return true;
 }
 
@@ -345,6 +359,7 @@ static inline void NRI_CALL MessageCallback(nri::Message messageType, const char
 
     if (messageType == nri::Message::ERROR) {
         stats.errorNum++;
+
         if (stats.errors.size() < 4)
             stats.errors.push_back(message);
     } else if (messageType == nri::Message::WARNING)
@@ -370,6 +385,7 @@ struct DeviceHolder {
 static inline double GetPsnr(double squaredErrorSum, uint64_t sampleNum) {
     if (!sampleNum || squaredErrorSum <= 0.0)
         return 99.0;
+
     return std::min(99.0, 10.0 * std::log10(255.0 * 255.0 * double(sampleNum) / squaredErrorSum));
 }
 
@@ -393,6 +409,7 @@ static inline bool WriteFile(const std::filesystem::path& path, const std::vecto
 
     const bool ok = data.empty() || std::fwrite(data.data(), 1, data.size(), file) == data.size();
     std::fclose(file);
+
     return ok;
 }
 
@@ -445,6 +462,7 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
             result.status = StreamStatus::FAIL;
             result.message = "NRI reported " + std::to_string(stats.errorNum) + " error(s): " + (stats.errors.empty() ? "" : stats.errors[0]);
         }
+
         return result;
     };
 
@@ -460,11 +478,13 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
         if (adapters[i].supportedGraphicsAPIs & environment.graphicsAPI)
             adapters[apiAdapterNum++] = adapters[i];
     }
+
     if (!apiAdapterNum)
         return finish(StreamStatus::UNSUPPORTED, "No adapters support the requested graphics API");
 
     const nri::AdapterDesc& adapter = adapters[std::min(environment.adapterIndex, apiAdapterNum - 1)];
     result.adapterName = adapter.name;
+
     if (environment.graphicsAPI == nri::GraphicsAPI::D3D11 || !adapter.queueNum[(uint32_t)nri::QueueType::VIDEO_ENCODE] || !adapter.queueNum[(uint32_t)nri::QueueType::VIDEO_DECODE])
         return finish(StreamStatus::UNSUPPORTED, "The adapter has no NRI video encode and decode queues");
 
@@ -500,6 +520,7 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
     nri::VideoInterface Video = {};
     if (nri::nriGetInterface(device, NRI_INTERFACE(nri::CoreInterface), (nri::CoreInterface*)&NRI) != nri::Result::SUCCESS || nri::nriGetInterface(device, NRI_INTERFACE(nri::HelperInterface), (nri::HelperInterface*)&NRI) != nri::Result::SUCCESS)
         return finish(StreamStatus::FAIL, "Failed to get NRI interfaces");
+
     if (nri::nriGetInterface(device, NRI_INTERFACE(nri::VideoInterface), &Video) != nri::Result::SUCCESS || !Video.CreateVideoSession)
         return finish(StreamStatus::UNSUPPORTED, "NRI video interface is unavailable");
 
@@ -534,8 +555,10 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
         NRI.DeviceWaitIdle(&device);
         decoder.reset();
         encoder.reset();
+
         if (sourceBuffer)
             NRI.DestroyBuffer(sourceBuffer);
+
         if (readbackBuffer)
             NRI.DestroyBuffer(readbackBuffer);
     };
@@ -544,18 +567,22 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
         const bool isEncoderUnsupported = encoder->IsUnsupported();
         const std::string message = encoder->GetStatus();
         cleanup();
+
         return finish(isEncoderUnsupported ? StreamStatus::UNSUPPORTED : StreamStatus::FAIL, message);
     }
+
     if (!options.encodeOnly && !decoder->Initialize(context, config, size, codecParameters)) {
         const bool isDecoderUnsupported = decoder->IsUnsupported();
         const std::string message = decoder->GetStatus();
         cleanup();
+
         return finish(isDecoderUnsupported ? StreamStatus::UNSUPPORTED : StreamStatus::FAIL, message);
     }
 
     if (options.verbose) {
         const nri::VideoCapabilities& e = encoder->GetCapabilities();
         std::fprintf(stderr, "[%s] encode caps: maxRef=%u extent=%ux%u-%ux%u granularity=%ux%u bitstreamAlign=%u/%u dpbArray=%d(min %u) feedback=%d resolve=%d resolveQueue=%u metadata=%llu resolved=%llu rangeSize=%d\n", options.name.c_str(), e.maxReferenceNum, e.widthMin, e.heightMin, e.widthMax, e.heightMax, e.pictureAccessGranularityWidth, e.pictureAccessGranularityHeight, e.bitstreamOffsetAlignment, e.bitstreamSizeAlignment, e.dpbTextureArrayRequired, e.dpbTextureArrayMinLayerNum, e.encodeFeedbackSupported, e.encodeFeedbackResolveRequired, (uint32_t)e.resolvedMetadataQueueType, (unsigned long long)e.metadataSize, (unsigned long long)e.resolvedMetadataSize, e.encodeBitstreamRangeSizeSupported);
+
         if (!options.encodeOnly) {
             const nri::VideoCapabilities& d = decoder->GetCapabilities();
             std::fprintf(stderr, "[%s] decode caps: maxRef=%u extent=%ux%u-%ux%u bitstreamAlign=%u/%u coincide=%d distinct=%d dpbArray=%d(min %u) sources=%u\n", options.name.c_str(), d.maxReferenceNum, d.widthMin, d.heightMin, d.widthMax, d.heightMax, d.bitstreamOffsetAlignment, d.bitstreamSizeAlignment, d.decodeDpbAndOutputCoincide, d.decodeDpbAndOutputDistinct, d.dpbTextureArrayRequired, d.dpbTextureArrayMinLayerNum, (uint32_t)d.decodeBitstreamSourceMask);
@@ -571,8 +598,10 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
 
     nri::BufferDesc readbackBufferDesc = {};
     readbackBufferDesc.size = readbackLayout.totalSizeBytes;
+
     if (NRI.CreateCommittedBuffer(device, nri::MemoryLocation::HOST_UPLOAD, 0.0f, sourceBufferDesc, sourceBuffer) != nri::Result::SUCCESS || NRI.CreateCommittedBuffer(device, nri::MemoryLocation::HOST_READBACK, 0.0f, readbackBufferDesc, readbackBuffer) != nri::Result::SUCCESS) {
         cleanup();
+
         return finish(StreamStatus::FAIL, "Failed to create the NV12 buffers");
     }
 
@@ -626,6 +655,7 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
 
         if (options.verbose) {
             std::fprintf(stderr, "[%s] picture %u: %s display=%u poc=%d frameNum=%u setupSlot=%u reference=%d refs:", options.name.c_str(), plan.codingIndex, GetFrameTypeName(plan.type), plan.displayIndex, plan.poc, plan.frameNum, plan.setupSlot, plan.isReference ? 1 : 0);
+
             for (uint32_t i = 0; i < plan.referenceNum; i++)
                 std::fprintf(stderr, " [slot=%u poc=%d list=%u]", plan.references[i].slot, plan.references[i].poc, plan.references[i].listIndex);
             std::fprintf(stderr, "\n");
@@ -655,6 +685,7 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
         decodeRequest.frame = &encodedFrame;
         decodeRequest.nv12ReadbackBuffer = readbackBuffer;
         decodeRequest.nv12Layout = &readbackLayout;
+
         DecodedFrame decodedFrame = {};
         if (!decoder->Decode(decodeRequest, decodedFrame)) {
             failure = "Frame " + std::to_string(plan.codingIndex) + ": " + decoder->GetStatus();
@@ -670,8 +701,10 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
 
         std::vector<uint8_t>& decoded = decodedFrames[plan.displayIndex];
         decoded.resize(tightLayout.totalSizeBytes);
+
         for (uint32_t y = 0; y < height; y++)
             std::memcpy(decoded.data() + uint64_t(y) * width, readback + uint64_t(y) * readbackLayout.yRowPitchBytes, width);
+
         for (uint32_t y = 0; y < height / 2; y++)
             std::memcpy(decoded.data() + lumaSize + uint64_t(y) * width, readback + readbackLayout.uvOffsetBytes + uint64_t(y) * readbackLayout.uvRowPitchBytes, width);
         NRI.UnmapBuffer(*readbackBuffer);
@@ -745,6 +778,7 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
     if (result.psnrMin < options.minPsnr) {
         char message[128] = {};
         std::snprintf(message, sizeof(message), "PSNR %.2f dB is below %.2f dB", result.psnrMin, options.minPsnr);
+
         return finish(StreamStatus::FAIL, message);
     }
 
@@ -942,6 +976,7 @@ struct BitReader {
             pos++;
             v = (v << 1) | bit;
         }
+
         return (uint32_t)v;
     }
 
@@ -951,6 +986,7 @@ struct BitReader {
             if (++zeros >= 32)
                 return UINT32_MAX;
         }
+
         return Bits(zeros) + ((1u << zeros) - 1u);
     }
 };
@@ -979,6 +1015,7 @@ static inline bool ReadObus(const std::vector<uint8_t>& data, std::vector<ObuSpa
                 return false;
             const uint8_t byte = data[payloadOffset++];
             payloadSize |= uint64_t(byte & 0x7F) << (7 * i);
+
             if (!(byte & 0x80))
                 break;
         }
@@ -1004,28 +1041,36 @@ static inline bool ParseSequenceHeader(const uint8_t* data, size_t size, nri::Vi
 
     desc.seqProfile = (uint8_t)r.Bits(3);
     flag(nri::VideoAV1SequenceBits::STILL_PICTURE);
+
     if (r.Bits(1))
         return false; // reduced_still_picture_header
+
     if (r.Bits(1)) {  // timing_info_present_flag
         desc.flags |= nri::VideoAV1SequenceBits::TIMING_INFO_PRESENT;
         desc.numUnitsInDisplayTick = r.Bits(32);
         desc.timeScale = r.Bits(32);
         if (r.Bits(1))
             desc.numTicksPerPictureMinus1 = r.Uvlc();
+
         if (r.Bits(1))
             return false; // decoder_model_info_present_flag
     }
+
     const bool initialDisplayDelayPresent = r.Bits(1);
     if (initialDisplayDelayPresent)
         desc.flags |= nri::VideoAV1SequenceBits::INITIAL_DISPLAY_DELAY_PRESENT;
+
     const uint32_t operatingPointNum = r.Bits(5) + 1;
     for (uint32_t i = 0; i < operatingPointNum; i++) {
         r.Bits(12); // operating_point_idc
+
         const uint32_t level = r.Bits(5);
         if (i == 0)
             desc.level = (uint8_t)level;
+
         if (level > 7)
             r.Bits(1); // seq_tier
+
         if (initialDisplayDelayPresent && r.Bits(1))
             r.Bits(4);
     }
@@ -1047,6 +1092,7 @@ static inline bool ParseSequenceHeader(const uint8_t* data, size_t size, nri::Vi
     flag(nri::VideoAV1SequenceBits::ENABLE_MASKED_COMPOUND);
     flag(nri::VideoAV1SequenceBits::ENABLE_WARPED_MOTION);
     flag(nri::VideoAV1SequenceBits::ENABLE_DUAL_FILTER);
+
     const bool enableOrderHint = r.Bits(1);
     if (enableOrderHint) {
         desc.flags |= nri::VideoAV1SequenceBits::ENABLE_ORDER_HINT;
@@ -1069,9 +1115,11 @@ static inline bool ParseSequenceHeader(const uint8_t* data, size_t size, nri::Vi
     desc.bitDepth = highBitDepth ? 10 : 8;
     if (desc.seqProfile == 2 && highBitDepth && r.Bits(1))
         desc.bitDepth = 12;
+
     const bool monochrome = desc.seqProfile == 1 ? false : r.Bits(1);
     if (monochrome)
         desc.flags |= nri::VideoAV1SequenceBits::MONO_CHROME;
+
     uint32_t colorPrimaries = 2, transfer = 2, matrix = 2;
     if (r.Bits(1)) {
         desc.flags |= nri::VideoAV1SequenceBits::COLOR_DESCRIPTION_PRESENT;
@@ -1082,6 +1130,7 @@ static inline bool ParseSequenceHeader(const uint8_t* data, size_t size, nri::Vi
     desc.colorPrimaries = (uint8_t)colorPrimaries;
     desc.transferCharacteristics = (uint8_t)transfer;
     desc.matrixCoefficients = (uint8_t)matrix;
+
     if (monochrome) {
         flag(nri::VideoAV1SequenceBits::COLOR_RANGE);
         desc.subsamplingX = desc.subsamplingY = 1;
@@ -1089,6 +1138,7 @@ static inline bool ParseSequenceHeader(const uint8_t* data, size_t size, nri::Vi
         desc.flags |= nri::VideoAV1SequenceBits::COLOR_RANGE;
     } else {
         flag(nri::VideoAV1SequenceBits::COLOR_RANGE);
+
         if (desc.seqProfile == 0)
             desc.subsamplingX = desc.subsamplingY = 1;
         else if (desc.seqProfile == 1)
@@ -1100,6 +1150,7 @@ static inline bool ParseSequenceHeader(const uint8_t* data, size_t size, nri::Vi
             desc.subsamplingX = 1;
             desc.subsamplingY = 0;
         }
+
         if (desc.subsamplingX && desc.subsamplingY)
             desc.chromaSamplePosition = (uint8_t)r.Bits(2);
     }
@@ -1126,6 +1177,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
             result.status = StreamStatus::FAIL;
             result.message = "NRI reported " + std::to_string(stats.errorNum) + " error(s): " + (stats.errors.empty() ? "" : stats.errors[0]);
         }
+
         return result;
     };
 
@@ -1134,11 +1186,14 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
         if (!file)
             return false;
         std::fseek(file, 0, SEEK_END);
+
         const long size = std::ftell(file);
         std::fseek(file, 0, SEEK_SET);
         bytes.resize(size > 0 ? (size_t)size : 0);
+
         const bool ok = bytes.empty() || std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
         std::fclose(file);
+
         return ok;
     };
 
@@ -1147,6 +1202,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
     const bool hasReference = !refYuvPath.empty();
     if (!readFile(path, fileBytes))
         return finish(StreamStatus::FAIL, "Failed to read " + path);
+
     if (hasReference && (!readFile(refYuvPath, refBytes) || refBytes.empty()))
         return finish(StreamStatus::FAIL, "Failed to read or empty reference " + refYuvPath);
 
@@ -1163,6 +1219,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
             hasSequence = true;
         }
     }
+
     if (!hasSequence)
         return finish(StreamStatus::FAIL, "No AV1 sequence header");
 
@@ -1187,11 +1244,13 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
         if (adapters[i].supportedGraphicsAPIs & environment.graphicsAPI)
             adapters[apiAdapterNum++] = adapters[i];
     }
+
     if (!apiAdapterNum)
         return finish(StreamStatus::UNSUPPORTED, "No adapters support the requested graphics API");
 
     const nri::AdapterDesc& adapter = adapters[std::min(environment.adapterIndex, apiAdapterNum - 1)];
     result.adapterName = adapter.name;
+
     if (!adapter.queueNum[(uint32_t)nri::QueueType::VIDEO_DECODE])
         return finish(StreamStatus::UNSUPPORTED, "The adapter has no NRI video decode queue");
 
@@ -1225,6 +1284,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
     nri::VideoInterface Video = {};
     if (nri::nriGetInterface(device, NRI_INTERFACE(nri::CoreInterface), (nri::CoreInterface*)&NRI) != nri::Result::SUCCESS || nri::nriGetInterface(device, NRI_INTERFACE(nri::HelperInterface), (nri::HelperInterface*)&NRI) != nri::Result::SUCCESS)
         return finish(StreamStatus::FAIL, "Failed to get NRI interfaces");
+
     if (nri::nriGetInterface(device, NRI_INTERFACE(nri::VideoInterface), &Video) != nri::Result::SUCCESS || !Video.CreateVideoSession)
         return finish(StreamStatus::UNSUPPORTED, "NRI video interface is unavailable");
 
@@ -1245,8 +1305,10 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
     sessionDesc.height = config.videoHeight;
     sessionDesc.maxReferenceNum = config.referenceNum;
     sessionDesc.av1FilmGrain = config.av1FilmGrain;
+
     nri::VideoCapabilities capabilities = {};
     Video.GetVideoCapabilities(device, sessionDesc, capabilities);
+
     if (!capabilities.pictureAccessGranularityWidth || !capabilities.pictureAccessGranularityHeight)
         return finish(StreamStatus::UNSUPPORTED, config.av1FilmGrain ? "AV1 film grain decode is unsupported" : "AV1 decode is unsupported");
 
@@ -1266,6 +1328,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
     auto cleanup = [&]() {
         NRI.DeviceWaitIdle(&device);
         decoder.reset();
+
         if (readbackBuffer)
             NRI.DestroyBuffer(readbackBuffer);
     };
@@ -1274,6 +1337,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
         const bool isUnsupported = decoder->IsUnsupported();
         const std::string message = decoder->GetStatus();
         cleanup();
+
         return finish(isUnsupported ? StreamStatus::UNSUPPORTED : StreamStatus::FAIL, message);
     }
 
@@ -1282,8 +1346,10 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
 
     nri::BufferDesc readbackBufferDesc = {};
     readbackBufferDesc.size = readbackLayout.totalSizeBytes;
+
     if (NRI.CreateCommittedBuffer(device, nri::MemoryLocation::HOST_READBACK, 0.0f, readbackBufferDesc, readbackBuffer) != nri::Result::SUCCESS) {
         cleanup();
+
         return finish(StreamStatus::FAIL, "Failed to create the readback buffer");
     }
 
@@ -1348,6 +1414,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
         infoDesc.references = hasReferences ? snapshot : nullptr;
         infoDesc.referenceNum = hasReferences ? 8 : 0;
         infoDesc.savedFrameStates = savedFrameStates;
+
         const nri::Result infoResult = nri::video::av1::GetEncodeDecodeInfoFromHeader(infoDesc, frame.av1DecodeInfo);
         if (infoResult != nri::Result::SUCCESS) {
             failure = "Picture " + std::to_string(codingIndex) + ": the AV1 frame header is not supported by the NRI parser";
@@ -1370,6 +1437,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
             used[ref.dpbSlot] = used[ref.dpbSlot] || ref.valid;
 
         plan.setupSlot = MAX_DPB_SLOT_NUM;
+
         for (uint32_t slot = 0; slot < MAX_DPB_SLOT_NUM; slot++) {
             if (!used[slot]) {
                 plan.setupSlot = slot;
@@ -1389,6 +1457,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
                 bool found = false;
                 for (uint32_t k = 0; k < plan.referenceNum; k++)
                     found = found || plan.references[k].slot == slot;
+
                 if (!found && plan.referenceNum < MAX_REFERENCE_NUM) {
                     PlanReference& reference = plan.references[plan.referenceNum++];
                     reference.slot = slot;
@@ -1402,6 +1471,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
         // "SavedOrderHints" of this picture (AV1 7.20): OrderHints[] indexed by reference name
         uint8_t savedOrderHints[8] = {};
         savedOrderHints[0] = picture.orderHint;
+
         if (isKey) {
             for (uint8_t& hint : savedOrderHints)
                 hint = picture.orderHint;
@@ -1413,6 +1483,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
             }
         }
         frame.hasAv1SavedOrderHints = true;
+
         for (const RefSlot& ref : refs) {
             if (ref.valid)
                 std::memcpy(frame.av1SavedOrderHints[ref.dpbSlot], ref.saved, sizeof(ref.saved));
@@ -1420,9 +1491,11 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
 
         if (verbose) {
             std::fprintf(stderr, "[%s] picture %u: %s orderHint=%u refresh=0x%02X setupSlot=%u refs:", name.c_str(), codingIndex, isKey ? "KEY" : "INTER", picture.orderHint, picture.refreshFrameFlags, plan.setupSlot);
+
             for (uint32_t i = 0; i < picture.referenceNum; i++)
                 std::fprintf(stderr, " [name=%u idx=%u slot=%u hint=%u]", (uint32_t)picture.references[i].name, picture.references[i].refFrameIndex, picture.references[i].slot, picture.references[i].orderHint);
             std::fprintf(stderr, "\n    payload=%zu bitstreamOffset=%llu bitstreamSize=%llu tileNum=%u", frame.payload.size(), (unsigned long long)frame.av1DecodeInfo.bitstreamOffset, (unsigned long long)frame.av1DecodeInfo.bitstreamSize, picture.tileNum);
+
             for (uint32_t i = 0; i < picture.tileNum && i < 4; i++)
                 std::fprintf(stderr, " tile%u=[off=%u size=%u r=%u c=%u]", i, picture.tiles[i].offset, picture.tiles[i].size, picture.tiles[i].row, picture.tiles[i].column);
             std::fprintf(stderr, "\n    flags=0x%X baseQ=%u txMode=%u interp=%u cdefBits=%u frameHeaderOffset=%u lr=[%u %u %u]", (uint32_t)picture.flags, picture.baseQIndex, picture.txMode, picture.interpolationFilter, picture.cdefBits, picture.frameHeaderOffset, picture.loopRestoration ? picture.loopRestoration->frameRestorationType[0] : 9, picture.loopRestoration ? picture.loopRestoration->frameRestorationType[1] : 9, picture.loopRestoration ? picture.loopRestoration->frameRestorationType[2] : 9);
@@ -1433,6 +1506,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
         decodeRequest.frame = &frame;
         decodeRequest.nv12ReadbackBuffer = readbackBuffer;
         decodeRequest.nv12Layout = &readbackLayout;
+
         DecodedFrame decodedFrame = {};
         if (!decoder->Decode(decodeRequest, decodedFrame)) {
             failure = "Picture " + std::to_string(codingIndex) + ": " + decoder->GetStatus();
@@ -1447,10 +1521,13 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
                 failure = "Failed to map the readback buffer";
                 break;
             }
+
             const size_t offset = decodedBytes.size();
             decodedBytes.resize(offset + frameSize);
+
             for (uint32_t y = 0; y < height; y++)
                 std::memcpy(decodedBytes.data() + offset + uint64_t(y) * width, readback + uint64_t(y) * readbackLayout.yRowPitchBytes, width);
+
             for (uint32_t y = 0; y < height / 2; y++)
                 std::memcpy(decodedBytes.data() + offset + lumaSize + uint64_t(y) * width, readback + readbackLayout.uvOffsetBytes + uint64_t(y) * readbackLayout.uvRowPitchBytes, width);
             NRI.UnmapBuffer(*readbackBuffer);
@@ -1464,6 +1541,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
 
                 double lumaError = 0.0;
                 AccumulateSquaredError(refBytes.data() + offset, decodedBytes.data() + offset, lumaSize, lumaError);
+
                 double chromaError = 0.0;
                 AccumulateSquaredError(refBytes.data() + offset + lumaSize, decodedBytes.data() + offset + lumaSize, lumaSize / 2, chromaError);
                 psnr = (lumaError == 0.0 && chromaError == 0.0) ? 99.0 : std::min(98.0, GetPsnr(lumaError + chromaError, lumaSize * 3 / 2));
@@ -1500,11 +1578,14 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
         WriteFile(directory / "stream.obu", fileBytes);
 
         WriteFile(directory / "decoded.yuv", decodedBytes);
+
         if (hasReference)
             WriteFile(directory / "source.yuv", refBytes);
+
         char info[256] = {};
         std::snprintf(info, sizeof(info), "codec=AV1\nvideo=%ux%u\ncoded=%ux%u\nframes=%u\nencodeOnly=0\n", width, height, size.codedWidth, size.codedHeight, outputNum);
         WriteFile(directory / "info.txt", std::vector<uint8_t>(info, info + std::strlen(info)));
+
         std::string csv = "coding,type,display,poc,setupSlot,bytes,averageQp,psnrY,psnrUV\n";
         for (const std::string& line : frameLines)
             csv += line + "\n";
@@ -1520,11 +1601,14 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
 
     if (!failure.empty())
         return finish(StreamStatus::FAIL, failure);
+
     if (!outputNum)
         return finish(StreamStatus::FAIL, "No picture was decoded");
+
     if (hasReference && (outputNum * frameSize != refBytes.size() || result.psnrMin < 99.0)) {
         char message[128] = {};
         std::snprintf(message, sizeof(message), "decoded %u frames, reference has %llu; min PSNR vs reference %.2f dB (bit-exact is 99)", outputNum, (unsigned long long)(refBytes.size() / frameSize), result.psnrMin);
+
         return finish(StreamStatus::FAIL, message);
     }
 
@@ -1537,6 +1621,7 @@ StreamResult RunDecodeFile(const RunEnvironment&, const std::string&, const std:
     StreamResult result = {};
     result.status = StreamStatus::UNSUPPORTED;
     result.message = "External AV1 file decoding is disabled; configure with -DNRISAMPLES_ENABLE_AV1_FILE_DECODING=ON to enable this developer feature";
+
     return result;
 }
 

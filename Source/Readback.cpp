@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Copy the pixel under the cursor into a host-visible buffer and display its color beside the cursor.
+// Copy the pixel under the cursor into a host-visible buffer and display its color beside the cursor
 
 #include "NRIFramework.h"
 
@@ -158,6 +158,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -276,14 +277,17 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             int16_t y = (int16_t)h3;
 
             clearDesc.value.color.f = {1.0f, 0.0f, 0.0f, 1.0f};
+
             nri::Rect rect1 = {0, 0, w, h3};
             NRI.CmdClearAttachments(commandBuffer, &clearDesc, 1, &rect1, 1);
 
             clearDesc.value.color.f = {0.0f, 1.0f, 0.0f, 1.0f};
+
             nri::Rect rect2 = {0, y, w, h3};
             NRI.CmdClearAttachments(commandBuffer, &clearDesc, 1, &rect2, 1);
 
             clearDesc.value.color.f = {0.0f, 0.0f, 1.0f, 1.0f};
+
             nri::Rect rect3 = {0, static_cast<int16_t>(y * 2), w, h3};
             NRI.CmdClearAttachments(commandBuffer, &clearDesc, 1, &rect3, 1);
         }
@@ -303,7 +307,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         srcRegionDesc.height = 1;
         srcRegionDesc.depth = 1;
 
-        // Read back contents under the mouse cursor before drawing UI.
+        // Read back contents under the mouse cursor before drawing UI
         NRI.CmdReadbackTextureToBuffer(commandBuffer, *m_ReadbackBuffer, dstDataLayoutDesc, *swapChainTexture.texture, srcRegionDesc);
 
         textureBarriers.before = textureBarriers.after;

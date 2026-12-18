@@ -18,11 +18,12 @@ public:
     ~Decoder();
 
     Decoder(const Decoder&) = delete;
+
     Decoder& operator=(const Decoder&) = delete;
 
     bool Initialize(const VideoContext& context, const VideoConfig& config, const VideoSize& size, const CodecParameters& codecParameters);
 
-    // On success, the requested NV12 readback buffer is ready for CPU use.
+    // On success, the requested NV12 readback buffer is ready for CPU use
     bool Decode(const DecodeRequest& request, DecodedFrame& decodedFrame);
 
     bool IsReady() const {

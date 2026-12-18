@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Standalone C example: create placed and committed resources and depth-stencil views.
+// Standalone C example: create placed and committed resources and depth-stencil views
 
 #include <memory.h>
 #include <stdio.h>

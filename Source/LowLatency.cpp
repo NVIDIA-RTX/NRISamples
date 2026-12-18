@@ -1,10 +1,10 @@
 // © 2024 NVIDIA Corporation
 
-// Experiment with latency markers, input sampling, CPU/GPU workloads, and swap chain pacing.
+// Experiment with latency markers, input sampling, CPU/GPU workloads, and swap chain pacing
 
 #include "NRIFramework.h"
 
-// Startup options; change these before creating the swap chain.
+// Startup options; change these before creating the swap chain
 constexpr bool ALLOW_LOW_LATENCY = true;
 constexpr bool WAITABLE_SWAP_CHAIN = false;
 constexpr bool EMULATE_BAD_PRACTICE = false;
@@ -352,6 +352,7 @@ void Sample::PrepareFrame(uint32_t frameIndex) {
             snprintf(s, sizeof(s), "Waitable swapchain (%u)", WAITABLE_SWAP_CHAIN_MAX_FRAME_LATENCY);
 
             ImGui::BeginDisabled();
+
             bool waitable = WAITABLE_SWAP_CHAIN;
             ImGui::Checkbox(s, &waitable);
 

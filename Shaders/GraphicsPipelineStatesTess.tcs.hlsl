@@ -27,4 +27,3 @@ Constants GetConstants(InputPatch<ControlPoint, 3> patch) {
 ControlPoint main(InputPatch<ControlPoint, 3> patch, uint index : SV_OutputControlPointID) {
     return patch[index];
 }
-

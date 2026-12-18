@@ -20,4 +20,3 @@ void main(out vertices Vertex vertices[3], out indices uint3 triangles[1]) {
 
     triangles[0] = uint3(0, 1, 2);
 }
-

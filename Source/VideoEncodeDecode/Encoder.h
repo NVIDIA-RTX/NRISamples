@@ -23,11 +23,12 @@ public:
     ~Encoder();
 
     Encoder(const Encoder&) = delete;
+
     Encoder& operator=(const Encoder&) = delete;
 
     bool Initialize(const VideoContext& context, const VideoConfig& config, const VideoSize& size, const CodecParameters& codecParameters);
 
-    // On success, the encoded payload and feedback are ready for CPU use.
+    // On success, the encoded payload and feedback are ready for CPU use
     bool Encode(const EncodeRequest& request, EncodedFrame& encodedFrame);
 
     bool IsReady() const {

@@ -1,6 +1,6 @@
 // © 2026 NVIDIA Corporation
 
-// Create 1D, cube-array and 3D texture views with explicit and inherited formats.
+// Create 1D, cube-array and 3D texture views with explicit and inherited formats
 
 #include "TestShared.h"
 
@@ -12,7 +12,7 @@ static inline bool CreateExplicitAndInheritedFormatViews(test::Context& context,
     context.Track(descriptor);
 
     nri::TextureViewDesc inheritedDesc = desc;
-    // UNKNOWN inherits the resource format; exercise that path as well as the explicit format.
+    // UNKNOWN inherits the resource format; exercise that path as well as the explicit format
     inheritedDesc.format = nri::Format::UNKNOWN;
     TEST_CHECK(context.core.CreateTextureView(inheritedDesc, descriptor));
     context.Track(descriptor);
@@ -34,7 +34,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     if (formatSupport & nri::FormatSupportBits::STORAGE_TEXTURE)
         usage |= nri::TextureUsageBits::SHADER_RESOURCE_STORAGE;
 
-    // WebGPU 1D textures don't support arrays or mipmaps.
+    // WebGPU 1D textures don't support arrays or mipmaps
     const bool isWGPU = context.deviceDesc->graphicsAPI == nri::GraphicsAPI::WGPU;
 
     nri::TextureDesc texture1DDesc = {};
@@ -45,6 +45,9 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     texture1DDesc.mipNum = isWGPU ? 1 : 4;
     texture1DDesc.layerNum = isWGPU ? 1 : 4;
 
+    nri::Texture* texture1D = nullptr;
+    TEST_CHECK(context.CreateTexture(texture1DDesc, nri::MemoryLocation::DEVICE, texture1D));
+
     nri::TextureDesc texture2DDesc = {};
     texture2DDesc.type = nri::TextureType::TEXTURE_2D;
     texture2DDesc.usage = usage;
@@ -54,6 +57,9 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     texture2DDesc.mipNum = 3;
     texture2DDesc.layerNum = 12;
 
+    nri::Texture* texture2D = nullptr;
+    TEST_CHECK(context.CreateTexture(texture2DDesc, nri::MemoryLocation::DEVICE, texture2D));
+
     nri::TextureDesc texture3DDesc = {};
     texture3DDesc.type = nri::TextureType::TEXTURE_3D;
     texture3DDesc.usage = usage;
@@ -62,16 +68,14 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     texture3DDesc.height = 8;
     texture3DDesc.depth = 4;
     texture3DDesc.mipNum = 3;
-    nri::Texture* texture1D = nullptr;
-    nri::Texture* texture2D = nullptr;
+
     nri::Texture* texture3D = nullptr;
-    TEST_CHECK(context.CreateTexture(texture1DDesc, nri::MemoryLocation::DEVICE, texture1D));
-    TEST_CHECK(context.CreateTexture(texture2DDesc, nri::MemoryLocation::DEVICE, texture2D));
     TEST_CHECK(context.CreateTexture(texture3DDesc, nri::MemoryLocation::DEVICE, texture3D));
 
     if (context.deviceDesc->features.getMemoryDesc2) {
         nri::MemoryDesc memoryDesc = {};
         context.core.GetTextureMemoryDesc2(*context.device, texture3DDesc, nri::MemoryLocation::DEVICE, memoryDesc);
+
         if (!memoryDesc.size || !memoryDesc.alignment) {
             printf("FAIL  GetTextureMemoryDesc2 returned an empty description\n");
 
@@ -142,6 +146,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     samplerDesc.addressModes = {nri::AddressMode::MIRRORED_REPEAT, nri::AddressMode::CLAMP_TO_EDGE, nri::AddressMode::REPEAT};
     samplerDesc.mipMax = 16.0f;
     samplerDesc.anisotropy = 1;
+
     nri::Descriptor* sampler = nullptr;
     TEST_CHECK(context.core.CreateSampler(*context.device, samplerDesc, sampler));
     context.Track(sampler);

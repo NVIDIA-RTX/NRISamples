@@ -1,7 +1,7 @@
 // © 2026 NVIDIA Corporation
 
 // Exercise descriptor copying, pool changes, updates after binding and pool reuse.
-// These are API coverage checks; no shader consumes the descriptors.
+// These are API coverage checks; no shader consumes the descriptors
 
 #include "TestShared.h"
 
@@ -16,6 +16,8 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
 
     // Create and destroy shading-rate attachment descriptors
     if (context.deviceDesc->tiers.shadingRate >= 2) {
+        nri::Texture* texture = nullptr;
+
         nri::TextureDesc textureDesc = {};
         textureDesc.type = nri::TextureType::TEXTURE_2D;
         textureDesc.usage = nri::TextureUsageBits::SHADING_RATE_ATTACHMENT;
@@ -23,7 +25,6 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         textureDesc.width = 1;
         textureDesc.height = 1;
         textureDesc.mipNum = 1;
-        nri::Texture* texture = nullptr;
         TEST_CHECK(context.CreateTexture(textureDesc, nri::MemoryLocation::DEVICE, texture));
 
         const nri::TextureViewDesc textureViewDesc = {texture, nri::TextureView::SHADING_RATE_ATTACHMENT, nri::Format::R8_UINT};
@@ -74,10 +75,11 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     pipelineLayoutDesc.descriptorSetNum = 1;
     pipelineLayoutDesc.shaderStages = nri::StageBits::COMPUTE_SHADER;
 
-    nri::PipelineLayoutDesc copyPipelineLayoutDesc = pipelineLayoutDesc;
-    copyPipelineLayoutDesc.descriptorSets = &copySetDesc;
     nri::PipelineLayout* copyPipelineLayout = nullptr;
     nri::PipelineLayout* updateAfterSetPipelineLayout = nullptr;
+
+    nri::PipelineLayoutDesc copyPipelineLayoutDesc = pipelineLayoutDesc;
+    copyPipelineLayoutDesc.descriptorSets = &copySetDesc;
     TEST_CHECK(context.core.CreatePipelineLayout(*context.device, copyPipelineLayoutDesc, copyPipelineLayout));
     TEST_CHECK(context.core.CreatePipelineLayout(*context.device, pipelineLayoutDesc, updateAfterSetPipelineLayout));
     context.Track(copyPipelineLayout);
@@ -92,6 +94,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
 
     nri::DescriptorPoolDesc updateAfterSetPoolDesc = {};
     TEST_CHECK(nri::nriAccumulateDescriptorPoolDesc(updateAfterSetPoolDesc, setDesc, 1, 0));
+
     nri::DescriptorPool* copySourcePool = nullptr;
     nri::DescriptorPool* pool = nullptr;
     nri::DescriptorPool* updateAfterSetPool = nullptr;
@@ -146,6 +149,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
 
     // Reset a descriptor pool and reuse its storage
     context.core.ResetDescriptorPool(*copySourcePool);
+
     nri::DescriptorSet* recycledSet = nullptr;
     TEST_CHECK(context.core.AllocateDescriptorSets(*copySourcePool, *copyPipelineLayout, 0, &recycledSet, 1, 0));
 
@@ -176,11 +180,12 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         variableSetDescs[1].rangeNum = 1;
         variableSetDescs[1].registerSpace = 1;
 
+        nri::PipelineLayout* variablePipelineLayout = nullptr;
+
         nri::PipelineLayoutDesc variablePipelineLayoutDesc = {};
         variablePipelineLayoutDesc.descriptorSets = variableSetDescs;
         variablePipelineLayoutDesc.descriptorSetNum = 2;
         variablePipelineLayoutDesc.shaderStages = nri::StageBits::COMPUTE_SHADER;
-        nri::PipelineLayout* variablePipelineLayout = nullptr;
         TEST_CHECK(context.core.CreatePipelineLayout(*context.device, variablePipelineLayoutDesc, variablePipelineLayout));
         context.Track(variablePipelineLayout);
 
@@ -194,6 +199,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
 
         nri::DescriptorPoolDesc variableDestinationPoolDesc = {};
         TEST_CHECK(nri::nriAccumulateDescriptorPoolDesc(variableDestinationPoolDesc, variableSetDescs[0], 1, 1));
+
         nri::DescriptorPool* variableAllocationPool = nullptr;
         nri::DescriptorPool* variableSourcePool = nullptr;
         nri::DescriptorPool* variableDestinationPool = nullptr;

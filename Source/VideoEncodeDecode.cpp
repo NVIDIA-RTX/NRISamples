@@ -59,6 +59,7 @@ static inline void PrintStreamResult(nri::GraphicsAPI graphicsAPI, const std::st
 
     if (result.nriErrorNum)
         std::printf(" nriErrors=%u", result.nriErrorNum);
+
     if (result.nriWarningNum)
         std::printf(" nriWarnings=%u", result.nriWarningNum);
 
@@ -84,8 +85,10 @@ static inline bool ParseIds(const std::string& text, uint32_t* values, uint32_t 
 
 static inline void DrawTexturePanel(const char* label, nri::Descriptor* texture, const ImVec2& size) {
     ImGui::Text("%s", label);
+
     if (!texture) {
         ImGui::Text("Not ready");
+
         return;
     }
 
@@ -228,26 +231,37 @@ Sample::~Sample() {
 
         if (m_GenerateDescriptorPool)
             NRI.DestroyDescriptorPool(m_GenerateDescriptorPool);
+
         if (m_GenerateComputePipeline)
             NRI.DestroyPipeline(m_GenerateComputePipeline);
+
         if (m_GeneratePipelineLayout)
             NRI.DestroyPipelineLayout(m_GeneratePipelineLayout);
+
         if (m_UploadBufferView)
             NRI.DestroyDescriptor(m_UploadBufferView);
+
         if (m_UploadBuffer)
             NRI.DestroyBuffer(m_UploadBuffer);
+
         if (m_SourcePreviewStorage)
             NRI.DestroyDescriptor(m_SourcePreviewStorage);
+
         if (m_DecodePreviewStorage)
             NRI.DestroyDescriptor(m_DecodePreviewStorage);
+
         if (m_SourcePreviewTextureView)
             NRI.DestroyDescriptor(m_SourcePreviewTextureView);
+
         if (m_DecodePreviewTextureView)
             NRI.DestroyDescriptor(m_DecodePreviewTextureView);
+
         if (m_SourcePreviewTexture)
             NRI.DestroyTexture(m_SourcePreviewTexture);
+
         if (m_DecodePreviewTexture)
             NRI.DestroyTexture(m_DecodePreviewTexture);
+
         for (QueuedFrame& queuedFrame : m_QueuedFrames) {
             NRI.DestroyCommandBuffer(queuedFrame.commandBuffer);
             NRI.DestroyCommandAllocator(queuedFrame.commandAllocator);
@@ -287,7 +301,8 @@ void Sample::InitCmdLine(cmdline::parser& cmdLine) {
     cmdLine.add("lossless", 0, "force zero quantizers for lossless-capable codec modes");
     cmdLine.add("requireVideoRoundTrip", 0, "exit smoke runs only after a real encode/decode round trip");
 
-    // Headless runs: encode -> decode of a generated frame sequence, PSNR check, exit code 0 = pass, 1 = fail, 2 = unsupported (NRI validation is always on)
+    // Headless: encode/decode generated frames and check PSNR. NRI validation is always enabled.
+    // Exit codes: 0 = pass, 1 = fail, 2 = unsupported
     cmdLine.add("stream", 0, "headless: encode and decode a frame sequence with the options below, then exit");
     cmdLine.add("matrix", 0, "headless: run the built-in case matrix (640x360 base size), then exit");
     cmdLine.add("listCases", 0, "list the built-in matrix cases and exit");
@@ -344,8 +359,10 @@ void Sample::ReadCmdLine(cmdline::parser& cmdLine) {
 
     m_VideoWidth = cmdLine.get<uint32_t>("videoWidth");
     m_VideoHeight = cmdLine.get<uint32_t>("videoHeight");
+
     if (!cmdLine.exist("videoWidth") && cmdLine.exist("width"))
         m_VideoWidth = m_OutputResolution.x;
+
     if (!cmdLine.exist("videoHeight") && cmdLine.exist("height"))
         m_VideoHeight = m_OutputResolution.y;
 
@@ -362,6 +379,7 @@ void Sample::ReadCmdLine(cmdline::parser& cmdLine) {
 
     // Headless
     m_StreamMode = cmdLine.exist("listCases") ? "list" : (cmdLine.exist("matrix") ? "matrix" : (cmdLine.exist("stream") ? "stream" : ""));
+
     if (cmdLine.exist("decodeFile")) {
         m_StreamMode = "decodeFile";
         m_DecodeFile = cmdLine.get<std::string>("decodeFile");
@@ -466,7 +484,7 @@ void Sample::ReadCmdLine(cmdline::parser& cmdLine) {
         std::exit(NRIF_FAIL);
     }
 
-    // Headless modes finish before SampleBase initializes GLFW or creates a window.
+    // Headless modes finish before SampleBase initializes GLFW or creates a window
     if (!m_StreamMode.empty()) {
         const std::string& api = cmdLine.get<std::string>("api");
         nri::GraphicsAPI graphicsAPI = nri::GraphicsAPI::VK;
@@ -504,6 +522,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     const char* gop = m_Codec == SampleCodec::AV1 ? (m_AV1PFrameVisual ? "P" : "I") : (m_H26FrameMode == video_sample::VisualFrameMode::B ? "BP" : (m_H26FrameMode == video_sample::VisualFrameMode::P ? "P" : "I"));
     m_Plans = video_sample::BuildFramePlans(m_VideoConfig, gop, 1 + (uint32_t)std::strlen(gop) - (gop[0] == 'I' ? 1 : 0), 0);
     m_VideoConfig.reorderNum = video_sample::GetReorderNum(m_Plans);
+
     for (video_sample::FramePlan& plan : m_Plans)
         plan.isDisplay = &plan == &m_Plans.back();
 
@@ -511,6 +530,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         return false;
 
     m_StartTimeSec = m_Timer.GetTimeStamp() * 0.001;
+
     if (!TryInitializePreviewTextures(graphicsAPI))
         return false;
     TryInitializeVideo(graphicsAPI);
@@ -534,6 +554,7 @@ bool Sample::InitializeGraphics(nri::GraphicsAPI graphicsAPI) {
     uint32_t queueFamilyNum = 0;
     queueFamilies[queueFamilyNum].queueNum = 1;
     queueFamilies[queueFamilyNum++].queueType = nri::QueueType::GRAPHICS;
+
     if (m_VideoQueuesRequested) {
         queueFamilies[queueFamilyNum].queueNum = 1;
         queueFamilies[queueFamilyNum++].queueType = nri::QueueType::VIDEO_ENCODE;
@@ -547,7 +568,7 @@ bool Sample::InitializeGraphics(nri::GraphicsAPI graphicsAPI) {
     deviceCreationDesc.enableVKSynchronizationValidation = VK_ENABLE_SYNCHRONIZATION_VALIDATION;
     deviceCreationDesc.enableNRIValidation = m_DebugNRI;
     deviceCreationDesc.enableD3D11CommandBufferEmulation = D3D11_ENABLE_COMMAND_BUFFER_EMULATION;
-    // D3D12 video encode command lists fail to close with enhanced barriers enabled.
+    // D3D12 video encode command lists fail to close with enhanced barriers enabled
     deviceCreationDesc.disableD3D12EnhancedBarriers = graphicsAPI == nri::GraphicsAPI::D3D12 ? !m_EnhancedBarriers : D3D12_DISABLE_ENHANCED_BARRIERS;
     deviceCreationDesc.vkBindingOffsets = VK_BINDING_OFFSETS;
     deviceCreationDesc.adapterDesc = &selectedAdapter;
@@ -609,6 +630,7 @@ bool Sample::InitializeGraphics(nri::GraphicsAPI graphicsAPI) {
     }
 
     m_QueuedFrames.resize(GetQueuedFrameNum() + swapChainTextureNum);
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -631,6 +653,7 @@ PatternConstants Sample::MakePatternConstants(PatternOperation operation, float 
     patternConstants.diffStrength = m_DiffStrength;
     patternConstants.showDifference = m_ShowDifference ? 1 : 0;
     patternConstants.frameIndex = m_PatternFrameIndex;
+
     return patternConstants;
 }
 
@@ -641,6 +664,7 @@ void Sample::InitializeGeneratedFrames(float timeSec) {
     PatternConstants patternConstants = MakePatternConstants(OP_GENERATE_PATTERN, timeSec);
     if (!GeneratePatternWithCompute(patternConstants, m_SourcePreviewStorage, true)) {
         m_PreviewStatus = "Failed to generate source pattern via compute";
+
         return;
     }
 
@@ -651,6 +675,7 @@ void Sample::InitializeGeneratedFrames(float timeSec) {
 bool Sample::GeneratePatternWithCompute(const PatternConstants& constants, nri::Descriptor* previewTexture, bool returnSourceBufferToShaderStorage, nri::AccessStage uploadBufferBefore) {
     if (!m_GeneratePipelineLayout || !m_GenerateComputePipeline || !m_GenerateDescriptorSet || !m_UploadBufferView || !previewTexture)
         return false;
+
     if ((constants.width % 4) != 0 || (constants.height % 2) != 0)
         return false;
 
@@ -673,6 +698,7 @@ bool Sample::GeneratePatternWithCompute(const PatternConstants& constants, nri::
             nri::TextureBarrierDesc textureBarriers[2] = {};
             textureBarriers[0].texture = m_SourcePreviewTexture;
             textureBarriers[1].texture = m_DecodePreviewTexture;
+
             for (nri::TextureBarrierDesc& textureBarrier : textureBarriers) {
                 if (previewTexturesShaderReadable)
                     textureBarrier.before = {nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::ALL};
@@ -705,6 +731,7 @@ bool Sample::GeneratePatternWithCompute(const PatternConstants& constants, nri::
                 bufferBarrier.after = {nri::AccessBits::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER};
             else
                 bufferBarrier.after = {nri::AccessBits::COPY_SOURCE, nri::StageBits::COPY};
+
             for (nri::TextureBarrierDesc& textureBarrier : textureBarriers) {
                 textureBarrier.before = {nri::AccessBits::SHADER_RESOURCE_STORAGE, nri::Layout::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER};
                 textureBarrier.after = {nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE, nri::StageBits::ALL};
@@ -730,16 +757,20 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
     previewTextureDesc.mipNum = 1;
     previewTextureDesc.layerNum = 1;
     previewTextureDesc.usage = nri::TextureUsageBits::SHADER_RESOURCE | nri::TextureUsageBits::SHADER_RESOURCE_STORAGE;
+
     if (!m_SourcePreviewTexture) {
         if (NRI.CreateCommittedTexture(*m_Device, nri::MemoryLocation::DEVICE, 0.0f, previewTextureDesc, m_SourcePreviewTexture) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create source preview texture";
+
             return false;
         }
         NRI.SetDebugName(m_SourcePreviewTexture, "VideoSourcePreviewTexture");
     }
+
     if (!m_DecodePreviewTexture) {
         if (NRI.CreateCommittedTexture(*m_Device, nri::MemoryLocation::DEVICE, 0.0f, previewTextureDesc, m_DecodePreviewTexture) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create decode preview texture";
+
             return false;
         }
         NRI.SetDebugName(m_DecodePreviewTexture, "VideoDecodePreviewTexture");
@@ -767,6 +798,7 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
 
         if (!initialized) {
             m_PreviewStatus = "Failed to initialize preview texture layouts";
+
             return false;
         }
 
@@ -778,12 +810,15 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
     if (!m_SourcePreviewTextureView) {
         if (NRI.CreateTextureView(sourceTextureViewDesc, m_SourcePreviewTextureView) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create source preview ImGui texture view";
+
             return false;
         }
     }
+
     if (!m_DecodePreviewTextureView) {
         if (NRI.CreateTextureView(decodeTextureViewDesc, m_DecodePreviewTextureView) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create decode preview ImGui texture view";
+
             return false;
         }
     }
@@ -793,12 +828,15 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
     if (!m_SourcePreviewStorage) {
         if (NRI.CreateTextureView(sourceStorageTextureViewDesc, m_SourcePreviewStorage) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create source preview storage texture view";
+
             return false;
         }
     }
+
     if (!m_DecodePreviewStorage) {
         if (NRI.CreateTextureView(decodeStorageTextureViewDesc, m_DecodePreviewStorage) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create decode preview storage texture view";
+
             return false;
         }
     }
@@ -807,8 +845,10 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
         nri::BufferDesc uploadBufferDesc = {};
         uploadBufferDesc.size = m_Nv12Layout.totalSizeBytes;
         uploadBufferDesc.usage = nri::BufferUsageBits::SHADER_RESOURCE_STORAGE;
+
         if (NRI.CreateCommittedBuffer(*m_Device, nri::MemoryLocation::DEVICE, 0.0f, uploadBufferDesc, m_UploadBuffer) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create compute NV12 buffer";
+
             return false;
         }
     }
@@ -819,8 +859,10 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
         uploadBufferViewDesc.format = nri::Format::R32_UINT;
         uploadBufferViewDesc.type = nri::BufferView::STORAGE_BUFFER;
         uploadBufferViewDesc.size = NRI.GetBufferDesc(*m_UploadBuffer).size;
+
         if (NRI.CreateBufferView(uploadBufferViewDesc, m_UploadBufferView) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create compute NV12 buffer view";
+
             return false;
         }
     }
@@ -844,8 +886,10 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
         pipelineLayoutDesc.descriptorSetNum = helper::GetCountOf(descriptorSetDescs);
         pipelineLayoutDesc.descriptorSets = descriptorSetDescs;
         pipelineLayoutDesc.shaderStages = nri::StageBits::COMPUTE_SHADER;
+
         if (NRI.CreatePipelineLayout(*m_Device, pipelineLayoutDesc, m_GeneratePipelineLayout) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create compute pipeline layout for pattern generation";
+
             return false;
         }
     }
@@ -856,8 +900,10 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
         nri::ComputePipelineDesc computePipelineDesc = {};
         computePipelineDesc.pipelineLayout = m_GeneratePipelineLayout;
         computePipelineDesc.shader = utils::LoadShader(deviceDesc.graphicsAPI, "VideoEncodePattern.cs", shaderCodeStorage);
+
         if (NRI.CreateComputePipeline(*m_Device, computePipelineDesc, m_GenerateComputePipeline) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create pattern generation compute pipeline";
+
             return false;
         }
     }
@@ -867,6 +913,7 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
         if (nri::nriAccumulateDescriptorPoolDesc(descriptorPoolDesc, descriptorSetDescs[0], 1, 0) != nri::Result::SUCCESS
             || NRI.CreateDescriptorPool(*m_Device, descriptorPoolDesc, m_GenerateDescriptorPool) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to create compute descriptor pool for pattern generation";
+
             return false;
         }
     }
@@ -874,6 +921,7 @@ bool Sample::TryInitializePreviewTextures(nri::GraphicsAPI) {
     if (!m_GenerateDescriptorSet) {
         if (NRI.AllocateDescriptorSets(*m_GenerateDescriptorPool, *m_GeneratePipelineLayout, 0, &m_GenerateDescriptorSet, 1, 0) != nri::Result::SUCCESS) {
             m_PreviewStatus = "Failed to allocate compute descriptor set for pattern generation";
+
             return false;
         }
 
@@ -893,21 +941,25 @@ void Sample::TryInitializeVideo(nri::GraphicsAPI graphicsAPI) {
 
     if (graphicsAPI == nri::GraphicsAPI::D3D11) {
         m_VideoStatus = "D3D11 does not expose NRI video queues";
+
         return;
     }
 
     if (!m_VideoQueuesRequested || !deviceDesc.adapterDesc.queueNum[(uint32_t)nri::QueueType::VIDEO_ENCODE] || !deviceDesc.adapterDesc.queueNum[(uint32_t)nri::QueueType::VIDEO_DECODE]) {
         m_VideoStatus = "Adapter has no NRI video encode/decode queues";
+
         return;
     }
 
     if (nri::nriGetInterface(*m_Device, NRI_INTERFACE(nri::VideoInterface), &Video) != nri::Result::SUCCESS || !Video.CreateVideoSession) {
         m_VideoStatus = "NRI video interface is unavailable";
+
         return;
     }
 
     if (NRI.GetQueue(*m_Device, nri::QueueType::VIDEO_ENCODE, 0, m_VideoEncodeQueue) != nri::Result::SUCCESS || NRI.GetQueue(*m_Device, nri::QueueType::VIDEO_DECODE, 0, m_VideoDecodeQueue) != nri::Result::SUCCESS) {
         m_VideoStatus = "Failed to get video queues";
+
         return;
     }
 
@@ -929,14 +981,18 @@ void Sample::TryInitializeVideo(nri::GraphicsAPI graphicsAPI) {
     m_CodecParameters = video_sample::MakeCodecParameters(graphicsAPI, m_VideoConfig, m_CodedVideoWidth, m_CodedVideoHeight);
 
     m_Encoder = std::make_unique<video_sample::Encoder>();
+
     if (!m_Encoder->Initialize(videoContext, m_VideoConfig, m_VideoSize, m_CodecParameters)) {
         m_VideoStatus = m_Encoder->GetStatus();
+
         return;
     }
 
     m_Decoder = std::make_unique<video_sample::Decoder>();
+
     if (!m_Decoder->Initialize(videoContext, m_VideoConfig, m_VideoSize, m_CodecParameters)) {
         m_VideoStatus = m_Decoder->GetStatus();
+
         return;
     }
 
@@ -948,6 +1004,7 @@ void Sample::TryInitializeVideo(nri::GraphicsAPI graphicsAPI) {
 bool Sample::TryRunRoundTrip(float timeSec) {
     if (!CanRunRoundTrip()) {
         m_VideoStatus = std::string(GetCodecName(m_Codec)) + " round trip is not currently supported in this configuration";
+
         return false;
     }
 
@@ -958,6 +1015,7 @@ bool Sample::TryRunRoundTrip(float timeSec) {
     PatternConstants patternConstants = MakePatternConstants(OP_GENERATE_PATTERN, timeSec);
     if (!GeneratePatternWithCompute(patternConstants, m_SourcePreviewStorage, true)) {
         m_VideoStatus = "Failed to generate NV12 source pattern via compute";
+
         return false;
     }
     m_PendingEncodedPatternConstants = patternConstants;
@@ -971,9 +1029,11 @@ bool Sample::TryRunRoundTrip(float timeSec) {
     encodeRequest.nv12Height = m_VideoHeight;
     encodeRequest.quality = m_VideoQuality;
     encodeRequest.plan = plan;
+
     video_sample::EncodedFrame encodedFrame = {};
     if (!m_Encoder->Encode(encodeRequest, encodedFrame)) {
         m_VideoStatus = m_Encoder->GetStatus();
+
         return false;
     }
 
@@ -982,8 +1042,10 @@ bool Sample::TryRunRoundTrip(float timeSec) {
     decodeRequest.frame = &encodedFrame;
     decodeRequest.nv12ReadbackBuffer = m_UploadBuffer;
     decodeRequest.nv12Layout = &m_Nv12Layout;
+
     if (!m_Decoder->Decode(decodeRequest, decodedFrame)) {
         m_VideoStatus = m_Decoder->GetStatus();
+
         return false;
     }
 
@@ -994,8 +1056,10 @@ bool Sample::TryRunRoundTrip(float timeSec) {
     patternConstants.operation = OP_NV12_TO_PREVIEW;
     patternConstants.diffStrength = m_DiffStrength;
     patternConstants.showDifference = m_ShowDifference ? 1 : 0;
+
     if (!GeneratePatternWithCompute(patternConstants, m_DecodePreviewStorage, true)) {
         m_VideoStatus = "Failed to convert decoded NV12 to preview texture";
+
         return false;
     }
     m_HasPendingEncodedPatternConstants = false;
@@ -1010,6 +1074,7 @@ bool Sample::TryRunRoundTrip(float timeSec) {
         std::printf("VIDEO_ROUND_TRIP_OK: %s\n", message);
         m_SmokeRoundTripComplete = true;
     }
+
     return true;
 }
 
@@ -1026,6 +1091,7 @@ int32_t Sample::RunHeadless(nri::GraphicsAPI graphicsAPI) {
     if (m_StreamMode == "decodeFile") {
         const StreamResult result = RunDecodeFile(environment, m_DecodeFile, m_RefYuv, m_StreamOptions.name, m_StreamOptions.dumpDir, m_StreamOptions.verbose);
         PrintStreamResult(graphicsAPI, m_StreamOptions.name, result);
+
         return result.status == StreamStatus::PASS ? NRIF_OK : (result.status == StreamStatus::FAIL ? NRIF_FAIL : NRIF_SKIP);
     }
 
@@ -1053,6 +1119,7 @@ int32_t Sample::RunHeadless(nri::GraphicsAPI graphicsAPI) {
         bool hasExactMatch = false;
         for (const StreamOptions& options : matrixCases)
             hasExactMatch = hasExactMatch || options.name == m_CaseFilter;
+
         for (const StreamOptions& options : matrixCases) {
             if (m_CaseFilter.empty() || (hasExactMatch ? options.name == m_CaseFilter : options.name.find(m_CaseFilter) != std::string::npos))
                 cases.push_back(options);
@@ -1062,6 +1129,7 @@ int32_t Sample::RunHeadless(nri::GraphicsAPI graphicsAPI) {
     if (m_StreamMode == "list") {
         for (const StreamOptions& options : cases)
             std::printf("%s\n", options.name.c_str());
+
         return NRIF_OK;
     }
 
@@ -1082,10 +1150,12 @@ int32_t Sample::RunHeadless(nri::GraphicsAPI graphicsAPI) {
     }
 
     std::printf("SUMMARY: pass=%u", passNum);
+
     if (failNum)
         std::printf(" fail=%u", failNum);
     std::printf(" skip=%u\n", skipNum);
     std::fflush(stdout);
+
     return failNum ? NRIF_FAIL : (passNum ? NRIF_OK : NRIF_SKIP);
 }
 
@@ -1133,6 +1203,7 @@ void Sample::PrepareFrame(uint32_t) {
             ImGui::Text("Codec: %s, format: NV12, size: %ux%u", GetCodecName(m_Codec), m_VideoWidth, m_VideoHeight);
             ImGui::Text("Startup-only: codec, video size, AV1/H.26x frame mode");
             ImGui::Text("CQP: I=%u, P=%u, B=%u%s", effectiveQpI, effectiveQpP, effectiveQpB, m_Codec == SampleCodec::AV1 ? ", AV1 baseQIndex follows below" : "");
+
             if (m_Codec == SampleCodec::AV1) {
                 const uint32_t effectiveAv1BaseQIndex = m_VideoQuality.lossless ? 1 : std::max(m_VideoQuality.av1BaseQIndex, 1u);
                 ImGui::Text("AV1: frame=%s, baseQIndex=%u", m_AV1FrameArg.c_str(), effectiveAv1BaseQIndex);
@@ -1141,20 +1212,24 @@ void Sample::PrepareFrame(uint32_t) {
             ImGui::TextWrapped("Video: %s", m_VideoStatus.c_str());
             ImGui::TextWrapped("Preview: %s", m_PreviewStatus.c_str());
             ImGui::Text("Encode queue: %s, decode queue: %s", m_VideoEncodeQueue ? "yes" : "no", m_VideoDecodeQueue ? "yes" : "no");
+
             const bool roundTripSupported = CanRunRoundTrip();
             ImGui::Text("Round trip: %s", roundTripSupported ? "running" : "backend must support NRI video encode/decode");
+
             if (m_VideoReady && !m_DecodePreviewReady)
                 ImGui::Text("Decode preview: waiting for first decoded frame");
 
             ImGui::Separator();
             ImGui::Text("Live controls");
             ImGui::Checkbox("Lossless / zero quantizers", &m_VideoQuality.lossless);
+
             if (m_VideoQuality.lossless) {
                 if (m_Codec == SampleCodec::AV1)
                     ImGui::TextWrapped("AV1 hardware encode rejects baseQIndex 0 on current backends, so lossless mode uses near-lossless baseQIndex 1.");
                 else
                     ImGui::TextWrapped("%s forces CQP 0%s.", GetCodecName(m_Codec), m_Codec == SampleCodec::H264 ? " with transform bypass advertised in the SPS" : "");
             }
+
             int qpI = (int)m_VideoQuality.qpI;
             int qpP = (int)m_VideoQuality.qpP;
             int qpB = (int)m_VideoQuality.qpB;
@@ -1166,6 +1241,7 @@ void Sample::PrepareFrame(uint32_t) {
                 m_VideoQuality.qpP = (uint32_t)qpP;
             if (ImGui::SliderInt("QP B", &qpB, qpMin, qpMax))
                 m_VideoQuality.qpB = (uint32_t)qpB;
+
             if (m_Codec == SampleCodec::AV1) {
                 int av1BaseQIndex = (int)m_VideoQuality.av1BaseQIndex;
                 if (ImGui::SliderInt("AV1 base Q index", &av1BaseQIndex, 1, 255))
@@ -1174,12 +1250,15 @@ void Sample::PrepareFrame(uint32_t) {
             ImGui::SliderFloat("Pattern motion", &m_PatternMotionSpeed, 0.0f, 4.0f, "%.2f");
             ImGui::SliderFloat("Pattern detail", &m_PatternDetailStrength, 0.0f, 2.5f, "%.2f");
             ImGui::Checkbox("Show artifact diff", &m_ShowDifference);
+
             if (m_ShowDifference)
                 ImGui::SliderFloat("Diff amplification", &m_DiffStrength, 1.0f, 20.0f, "%.1f");
 
             ImGui::Separator();
+
             if (ImGui::BeginTable("PreviewPanels", 2, ImGuiTableFlags_SizingStretchSame)) {
                 ImGui::TableNextColumn();
+
                 float width = std::max(200.0f, ImGui::GetContentRegionAvail().x);
                 DrawTexturePanel("Generated source", m_SourcePreviewTextureView, {width, width * float(m_VideoHeight) / float(m_VideoWidth)});
 

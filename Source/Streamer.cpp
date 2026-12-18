@@ -1,6 +1,6 @@
 // © 2026 NVIDIA Corporation
 
-// Stream chunked buffer data and pitched 3D texture data, then verify both through readback.
+// Stream chunked buffer data and pitched 3D texture data, then verify both through readback
 
 #include "TestShared.h"
 
@@ -49,10 +49,11 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     for (uint32_t i = 0; i < bufferSize; i++)
         expected[i] = uint8_t(i * 19 + 5);
 
-    nri::BufferDesc bufferDesc = {};
-    bufferDesc.size = bufferSize;
     nri::Buffer* destinationBuffer = nullptr;
     nri::Buffer* readbackBuffer = nullptr;
+
+    nri::BufferDesc bufferDesc = {};
+    bufferDesc.size = bufferSize;
     TEST_CHECK(context.CreateBuffer(bufferDesc, nri::MemoryLocation::DEVICE, destinationBuffer));
     TEST_CHECK(context.CreateBuffer(bufferDesc, nri::MemoryLocation::HOST_READBACK, readbackBuffer));
 
@@ -77,8 +78,9 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         return false;
     }
 
-    // Without a destination, the returned upload-buffer range is consumed directly by the caller.
+    // Without a destination, the returned upload-buffer range is consumed directly by the caller
     streamBufferDesc.dstBuffer = nullptr;
+
     const nri::BufferOffset directBuffer = streamerGuard.interface.StreamBufferData(*streamerGuard.streamer, streamBufferDesc);
     if (!directBuffer.buffer || (directBuffer.offset % 256)) {
         printf("FAIL  Destination-less StreamBufferData failed\n");
@@ -94,6 +96,8 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     for (uint32_t i = 0; i < textureData.size(); i++)
         textureData[i] = uint8_t(i * 11 + 7);
 
+    nri::Texture* destinationTexture = nullptr;
+
     nri::TextureDesc textureDesc = {};
     textureDesc.type = nri::TextureType::TEXTURE_3D;
     textureDesc.usage = nri::TextureUsageBits::SHADER_RESOURCE;
@@ -101,14 +105,13 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     textureDesc.width = textureWidth;
     textureDesc.height = textureHeight;
     textureDesc.depth = textureDepth * pitchCaseNum;
-    nri::Texture* destinationTexture = nullptr;
     TEST_CHECK(context.CreateTexture(textureDesc, nri::MemoryLocation::DEVICE, destinationTexture));
 
     nri::StreamTextureDataDesc streamTextureDesc = {};
     streamTextureDesc.copyBatch = copyBatch;
     streamTextureDesc.dstTexture = destinationTexture;
 
-    // Exercise both defaults, each default independently, and explicit padded pitches.
+    // Exercise both defaults, each default independently, and explicit padded pitches
     std::array<uint8_t, (textureWidth * 4 + 4) * (textureHeight + 1) * textureDepth> sourceData = {};
     for (uint32_t i = 0; i < pitchCaseNum; i++) {
         const uint32_t sourceRowPitch = textureWidth * 4 + ((i & 1) ? 4 : 0);
@@ -125,6 +128,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         streamTextureDesc.dataRowPitch = (i & 1) ? sourceRowPitch : 0;
         streamTextureDesc.dataSlicePitch = (i & 2) ? sourceSlicePitch : 0;
         streamTextureDesc.dstRegion = {0, 0, nri::Dim_t(i * textureDepth), textureWidth, textureHeight, textureDepth, 0, 0, nri::PlaneBits::ALL};
+
         const nri::BufferOffset streamedTexture = streamerGuard.interface.StreamTextureData(*streamerGuard.streamer, streamTextureDesc);
         if (!streamedTexture.buffer) {
             printf("FAIL  StreamTextureData failed for pitch case %u\n", i);
@@ -138,9 +142,10 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
 
     const uint32_t rowPitch = Align(textureWidth * 4, context.deviceDesc->memoryAlignment.uploadBufferTextureRow);
     const uint32_t slicePitch = Align(rowPitch * textureHeight, context.deviceDesc->memoryAlignment.uploadBufferTextureSlice);
+    nri::Buffer* textureReadback = nullptr;
+
     nri::BufferDesc textureReadbackDesc = {};
     textureReadbackDesc.size = slicePitch * textureDesc.depth;
-    nri::Buffer* textureReadback = nullptr;
     TEST_CHECK(context.CreateBuffer(textureReadbackDesc, nri::MemoryLocation::HOST_READBACK, textureReadback));
 
     nri::CommandAllocator* commandAllocator = nullptr;
@@ -153,6 +158,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     textureBarrier.after = {nri::AccessBits::COPY_DESTINATION, nri::Layout::COPY_DESTINATION, nri::StageBits::COPY};
     textureBarrier.mipNum = 1;
     textureBarrier.layerNum = nri::REMAINING;
+
     nri::BarrierDesc barrierDesc = {};
     barrierDesc.textures = &textureBarrier;
     barrierDesc.textureNum = 1;

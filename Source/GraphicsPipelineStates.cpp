@@ -1,7 +1,7 @@
 // © 2026 NVIDIA Corporation
 
 // Create graphics pipeline variants and exercise dynamic state on the base pipeline.
-// This checks API command coverage without comparing rendered pixels.
+// This checks API command coverage without comparing rendered pixels
 
 #include "TestShared.h"
 
@@ -28,6 +28,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         pipelineLayoutDesc.shaderStages |= nri::StageBits::GEOMETRY_SHADER;
     if (context.deviceDesc->features.tessellationShader)
         pipelineLayoutDesc.shaderStages |= nri::StageBits::TESSELLATION_SHADERS;
+
     nri::PipelineLayout* pipelineLayout = nullptr;
     TEST_CHECK(context.core.CreatePipelineLayout(*context.device, pipelineLayoutDesc, pipelineLayout));
     context.Track(pipelineLayout);
@@ -60,6 +61,8 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     outputMerger.stencil.front = {nri::CompareOp::ALWAYS, nri::StencilOp::KEEP, nri::StencilOp::REPLACE, nri::StencilOp::KEEP, 0xFF, 0xFF};
     outputMerger.stencil.back = outputMerger.stencil.front;
 
+    nri::Pipeline* pipeline = nullptr;
+
     nri::GraphicsPipelineDesc graphicsPipelineDesc = {};
     graphicsPipelineDesc.pipelineLayout = pipelineLayout;
     graphicsPipelineDesc.inputAssembly.topology = nri::Topology::TRIANGLE_LIST;
@@ -69,13 +72,13 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     graphicsPipelineDesc.outputMerger = outputMerger;
     graphicsPipelineDesc.shaders = shaders;
     graphicsPipelineDesc.shaderNum = 2;
-    nri::Pipeline* pipeline = nullptr;
     TEST_CHECK(context.core.CreateGraphicsPipeline(*context.device, graphicsPipelineDesc, pipeline));
     context.Track(pipeline);
 
     if (context.deviceDesc->features.logicOp) {
         nri::ColorAttachmentDesc logicColorDesc = colorDesc;
         logicColorDesc.blendEnabled = false;
+
         nri::GraphicsPipelineDesc logicPipelineDesc = graphicsPipelineDesc;
         logicPipelineDesc.outputMerger.colors = &logicColorDesc;
         logicPipelineDesc.outputMerger.logicOp = nri::LogicOp::XOR;
@@ -122,20 +125,24 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         TEST_CHECK(CreatePipeline(context, tessellationPipelineDesc));
     }
 
+    nri::Texture* colorTexture = nullptr;
+
     nri::TextureDesc colorTextureDesc = {};
     colorTextureDesc.type = nri::TextureType::TEXTURE_2D;
     colorTextureDesc.usage = nri::TextureUsageBits::COLOR_ATTACHMENT;
     colorTextureDesc.format = colorDesc.format;
     colorTextureDesc.width = 64;
     colorTextureDesc.height = 64;
-    nri::Texture* colorTexture = nullptr;
     TEST_CHECK(context.CreateTexture(colorTextureDesc, nri::MemoryLocation::DEVICE, colorTexture));
+
+    nri::Texture* depthTexture = nullptr;
 
     nri::TextureDesc depthTextureDesc = colorTextureDesc;
     depthTextureDesc.usage = nri::TextureUsageBits::DEPTH_STENCIL_ATTACHMENT;
     depthTextureDesc.format = depthStencilFormat;
-    nri::Texture* depthTexture = nullptr;
     TEST_CHECK(context.CreateTexture(depthTextureDesc, nri::MemoryLocation::DEVICE, depthTexture));
+
+    nri::Descriptor* colorAttachment = nullptr;
 
     nri::TextureViewDesc viewDesc = {};
     viewDesc.texture = colorTexture;
@@ -144,7 +151,6 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     viewDesc.mipNum = 1;
     viewDesc.layerNum = 1;
     viewDesc.sliceNum = 1;
-    nri::Descriptor* colorAttachment = nullptr;
     TEST_CHECK(context.core.CreateTextureView(viewDesc, colorAttachment));
     context.Track(colorAttachment);
 
@@ -152,6 +158,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     viewDesc.type = nri::TextureView::DEPTH_STENCIL_ATTACHMENT;
     viewDesc.format = depthStencilFormat;
     viewDesc.planes = nri::PlaneBits::ALL;
+
     nri::Descriptor* depthAttachment = nullptr;
     TEST_CHECK(context.core.CreateTextureView(viewDesc, depthAttachment));
     context.Track(depthAttachment);
@@ -172,6 +179,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     textureBarriers[1].mipNum = 1;
     textureBarriers[1].layerNum = 1;
     textureBarriers[1].planes = nri::PlaneBits::ALL;
+
     nri::BarrierDesc barrierDesc = {};
     barrierDesc.textures = textureBarriers;
     barrierDesc.textureNum = 2;

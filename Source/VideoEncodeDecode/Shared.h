@@ -25,7 +25,7 @@ constexpr double ROUND_TRIP_INTERVAL_SEC = 1.0 / 60.0;
 constexpr uint64_t ENCODED_SLICE_OFFSET = 4096;
 constexpr uint64_t RESOLVED_METADATA_SIZE = 4096;
 constexpr uint32_t MAX_REFERENCE_NUM = 8;
-// The decoded picture buffer (DPB) retains references and reserves one slot for the picture being coded.
+// The decoded picture buffer (DPB) retains references and reserves one slot for the picture being coded
 constexpr uint32_t MAX_DPB_SLOT_NUM = MAX_REFERENCE_NUM + 1;
 
 enum PatternOperation : uint32_t {
@@ -128,12 +128,12 @@ struct RateControlSetting {
     uint32_t bitrateKbps = 4000;
     uint32_t maxBitrateKbps = 0; // VBR peak, 0 = target
 
-    uint32_t qpMin = 0;          // CBR/VBR QP range, 0 = backend default
+    uint32_t qpMin = 0; // CBR/VBR QP range, 0 = backend default
     uint32_t qpMax = 0;
 
     uint32_t maxFrameBits = 0; // 0 = unlimited
 
-    uint32_t vbvMs = 0;        // virtual buffer size, 0 = backend default
+    uint32_t vbvMs = 0; // virtual buffer size, 0 = backend default
     uint32_t vbvInitialMs = 0;
 };
 
@@ -190,7 +190,7 @@ struct PlanReference {
     uint8_t listIndex = 0; // H.264/H.265: 0 - List0 (past), 1 - List1 (future)
 };
 
-// One coded picture: codingIndex follows submission order; displayIndex follows presentation order.
+// One coded picture: codingIndex follows submission order; displayIndex follows presentation order
 struct FramePlan {
     nri::VideoFrameType type = nri::VideoFrameType::IDR;
     uint32_t codingIndex = 0;
@@ -200,7 +200,7 @@ struct FramePlan {
     uint32_t idrPictureId = 0;
     uint32_t setupSlot = 0; // always allocated, a non-reference picture takes a free slot
     bool isReference = true;
-    bool isDisplay = true;                    // interactive: the last picture of a cycle
+    bool isDisplay = true; // interactive: the last picture of a cycle
 
     bool reverseReferenceOrder = false;       // H.265 RPS order independence (references are passed in POC-unsorted order)
     bool reverseDecodeReferenceOrder = false; // the same for the decode only (encode lists are order dependent without "lists_modification_present_flag")
@@ -304,6 +304,7 @@ inline nri::VideoAV1SequenceDesc MakeAV1SequenceDesc(uint32_t width, uint32_t he
     desc.transferCharacteristics = 1;
     desc.matrixCoefficients = 1;
     desc.chromaSamplePosition = 1;
+
     return desc;
 }
 
@@ -318,6 +319,7 @@ inline Nv12BufferLayout MakeNv12BufferLayout(const nri::DeviceDesc& deviceDesc, 
     layout.uvRowPitchBytes = (uint32_t)AlignUp(width, rowAlignment);
     layout.uvSlicePitchBytes = (uint32_t)AlignUp(uint64_t(layout.uvRowPitchBytes) * (height / 2), sliceAlignment);
     layout.totalSizeBytes = layout.uvOffsetBytes + layout.uvSlicePitchBytes;
+
     return layout;
 }
 
@@ -334,6 +336,7 @@ inline uint8_t GetH265GeneralLevelIdc(uint32_t width, uint32_t height) {
         if (samples <= level.maxLumaPs)
             return level.generalLevelIdc;
     }
+
     return levels[3].generalLevelIdc;
 }
 
@@ -341,8 +344,10 @@ inline uint8_t GetH264LevelIdc(uint32_t width, uint32_t height) {
     const uint64_t macroblockNum = uint64_t((width + 15) / 16) * ((height + 15) / 16);
     if (macroblockNum <= 8704)
         return 42;
+
     if (macroblockNum <= 36864)
         return 51;
+
     return 62;
 }
 
@@ -449,6 +454,7 @@ inline CodecParameters MakeCodecParameters(nri::GraphicsAPI graphicsAPI, const V
     params.h265Pps.videoParameterSetId = config.h265VpsId;
     params.h265Pps.sequenceParameterSetId = config.h265SpsId;
     params.h265Pps.pictureParameterSetId = config.h265PpsId;
+
     if (isCropped) {
         // Conformance window offsets are in chroma sample units (2 luma samples)
         params.h265Sps.flags |= nri::VideoH265SequenceParameterSetBits::CONFORMANCE_WINDOW;
@@ -464,10 +470,11 @@ inline CodecParameters MakeCodecParameters(nri::GraphicsAPI graphicsAPI, const V
         av1SequenceOptions.seqForceScreenContentTools = 0;
     }
     params.av1Sequence = MakeAV1SequenceDesc(codedWidth, codedHeight, av1SequenceOptions);
+
     return params;
 }
 
-// Wait before releasing command objects so callers can immediately read back the results.
+// Wait before releasing command objects so callers can immediately read back the results
 template <typename Record>
 bool SubmitOneTime(nri::CoreInterface& core, nri::Queue& queue, nri::DescriptorPool* descriptorPool, Record&& record) {
     nri::CommandAllocator* allocator = nullptr;
@@ -475,6 +482,7 @@ bool SubmitOneTime(nri::CoreInterface& core, nri::Queue& queue, nri::DescriptorP
     bool ok = core.CreateCommandAllocator(queue, allocator) == nri::Result::SUCCESS && allocator;
     if (ok)
         ok = core.CreateCommandBuffer(*allocator, commandBuffer) == nri::Result::SUCCESS && commandBuffer;
+
     if (ok)
         ok = core.BeginCommandBuffer(*commandBuffer, descriptorPool) == nri::Result::SUCCESS;
 
@@ -489,14 +497,17 @@ bool SubmitOneTime(nri::CoreInterface& core, nri::Queue& queue, nri::DescriptorP
         submit.commandBuffers = commandBuffers;
         submit.commandBufferNum = 1;
         ok = core.QueueSubmit(queue, submit) == nri::Result::SUCCESS;
+
         if (ok)
             ok = core.QueueWaitIdle(&queue) == nri::Result::SUCCESS;
     }
 
     if (commandBuffer)
         core.DestroyCommandBuffer(commandBuffer);
+
     if (allocator)
         core.DestroyCommandAllocator(allocator);
+
     return ok;
 }
 
@@ -579,6 +590,7 @@ inline bool CreatePictureSlots(NRIInterface& nri, nri::VideoInterface& video, nr
     nri::Texture* arrayTexture = nullptr;
     if (useArray) {
         desc.layerNum = (nri::Dim_t)slotNum;
+
         nri::Texture* texture = nullptr;
         if (nri.CreateCommittedTexture(device, nri::MemoryLocation::DEVICE, 0.0f, desc, texture) != nri::Result::SUCCESS)
             return false;
@@ -594,6 +606,7 @@ inline bool CreatePictureSlots(NRIInterface& nri, nri::VideoInterface& video, nr
             slot.layer = i;
         } else {
             desc.layerNum = 1;
+
             if (nri.CreateCommittedTexture(device, nri::MemoryLocation::DEVICE, 0.0f, desc, slot.texture) != nri::Result::SUCCESS)
                 return false;
             nri.SetDebugName(slot.texture, name);
@@ -607,9 +620,11 @@ inline bool CreatePictureSlots(NRIInterface& nri, nri::VideoInterface& video, nr
         pictureDesc.width = (nri::Dim_t)(pictureWidth ? pictureWidth : textureDesc.width);
         pictureDesc.height = (nri::Dim_t)(pictureHeight ? pictureHeight : textureDesc.height);
         pictureDesc.layer = (nri::Dim_t)slot.layer;
+
         if (video.CreateVideoPicture(device, pictureDesc, slot.picture) != nri::Result::SUCCESS)
             return false;
     }
+
     return true;
 }
 
@@ -646,6 +661,7 @@ inline nri::TextureBarrierDesc MakePictureBarrier(const PictureSlot& slot, nri::
     barrier.layerNum = 1;
     barrier.mipNum = 1;
     barrier.planes = g_PicturePlanes;
+
     return barrier;
 }
 

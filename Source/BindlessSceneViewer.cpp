@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Render a scene with bindless resources and compare CPU draw submission with GPU-generated indirect draws.
+// Render a scene with bindless resources and compare CPU draw submission with GPU-generated indirect draws
 
 #ifdef _WIN32
 #    include <d3d12.h> // RemoveDevice
@@ -226,6 +226,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -413,6 +414,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
         nri::BufferDesc bufferDesc = {};
         bufferDesc.size = constantBufferSize * GetQueuedFrameNum();
         bufferDesc.usage = nri::BufferUsageBits::CONSTANT;
+
         nri::Buffer* buffer;
         NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, buffer));
         m_Buffers.push_back(buffer);
@@ -507,6 +509,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool isFirstTime) {
     {
         // Material textures
         m_Descriptors.resize(textureNum);
+
         for (uint32_t i = 0; i < textureNum; i++) {
             const utils::Texture& texture = *m_Scene.textures[i];
             nri::TextureViewDesc textureViewDesc = {m_Textures[i], nri::TextureView::TEXTURE, texture.GetFormat()};
@@ -889,7 +892,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         NRI.CmdBarrier(commandBuffer, barrierDesc);
 
-        // Generate one indirect draw per instance; this example does not reject invisible instances.
+        // Generate one indirect draw per instance; this example does not reject invisible instances
         if (m_UseGPUDrawGeneration) {
             CullingConstants cullingConstants = {};
             cullingConstants.DrawCount = (uint32_t)m_Scene.instances.size();

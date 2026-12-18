@@ -1,7 +1,7 @@
 // © 2021 NVIDIA Corporation
 
 // Standalone C example: bind storage descriptors and clear a buffer and texture.
-// This exercises the clear commands without checking the resulting contents.
+// This exercises the clear commands without checking the resulting contents
 
 #include <memory.h>
 #include <stdio.h>

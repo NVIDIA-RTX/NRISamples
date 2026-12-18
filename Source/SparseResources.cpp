@@ -103,6 +103,7 @@ bool SparseTests::Begin() {
     nri::GlobalBarrierDesc global = {};
     global.before = {nri::AccessBits::COPY_DESTINATION, nri::StageBits::COPY};
     global.after = {nri::AccessBits::COPY_SOURCE | nri::AccessBits::COPY_DESTINATION, nri::StageBits::COPY};
+
     nri::BarrierDesc barrier = {};
     barrier.globals = &global;
     barrier.globalNum = 1;
@@ -212,6 +213,7 @@ bool SparseTests::TestBuffers() {
 
     nri::MemoryDesc memoryDesc = {};
     m_Sparse.GetSparseBufferMemoryDesc(*bufferA, memoryDesc);
+
     nri::Memory* firstMemory = nullptr;
     nri::Memory* secondMemory = nullptr;
     TEST_CHECK(Allocate(memoryDesc, 6, firstMemory));
@@ -260,6 +262,7 @@ bool SparseTests::TestBuffers() {
 
     if (m_Context.deviceDesc->tiers.sparseResources >= 2) {
         TEST_CHECK(WriteBuffer(*bufferA, TILE_SIZE, tile));
+
         std::vector<uint8_t> zero(size_t(TILE_SIZE), 0);
         TEST_CHECK(ReadBuffer(*bufferA, TILE_SIZE, zero));
         test::Report("buffers: unbound reads are zero and writes are discarded", true);
@@ -282,6 +285,7 @@ bool SparseTests::TestMemoryLifecycle() {
 
     nri::MemoryDesc desc = {};
     m_Sparse.GetSparseBufferMemoryDesc(*buffer, desc);
+
     nri::Memory* first = nullptr;
     nri::Memory* middle = nullptr;
     nri::Memory* last = nullptr;
@@ -350,6 +354,8 @@ bool SparseTests::TestTileOrder(bool is3D) {
         return true;
     }
 
+    nri::Texture* texture = nullptr;
+
     nri::TextureDesc desc = {};
     desc.type = is3D ? nri::TextureType::TEXTURE_3D : nri::TextureType::TEXTURE_2D;
     desc.usage = nri::TextureUsageBits::SHADER_RESOURCE;
@@ -357,7 +363,7 @@ bool SparseTests::TestTileOrder(bool is3D) {
     desc.width = desc.height = is3D ? 128 : 512;
     desc.depth = is3D ? 128 : 1;
     desc.mipNum = desc.layerNum = desc.sampleNum = 1;
-    nri::Texture* texture = nullptr;
+
     nri::TextureSparseDesc sparse = {};
     TEST_CHECK(CreateTexture(desc, texture, sparse));
 
@@ -376,12 +382,14 @@ bool SparseTests::TestTileOrder(bool is3D) {
 
     nri::MemoryDesc memoryDesc = {};
     m_Sparse.GetSparseTextureMemoryDesc(*texture, memoryDesc);
+
     const uint32_t tileNum = is3D ? 8 : 4;
     nri::Memory* memory = nullptr;
     TEST_CHECK(Allocate(memoryDesc, tileNum + 1, memory));
 
     nri::BindSparseTextureMemoryDesc binding = {texture, region, memory, TILE_SIZE, false};
     TEST_CHECK(Bind(nullptr, 0, &binding, 1));
+
     TextureData data = MakeTextureData(desc.format, region, 0, true);
 
     for (uint32_t z = 0; z < region.depth; z++) {
@@ -417,6 +425,7 @@ bool SparseTests::TestVma() {
 
     nri::MemoryDesc desc = {};
     m_Sparse.GetSparseBufferMemoryDesc(*buffer, desc);
+
     nri::Memory* memory = nullptr;
     TEST_CHECK(Allocate(desc, 3, memory, true));
 
@@ -447,6 +456,7 @@ bool SparseTests::BindTexture(nri::Texture& texture, const nri::TextureDesc& des
     for (uint32_t layer = 0; layer < desc.layerNum; layer++) {
         for (uint32_t mip = 0; mip < sparse.standardMipNum; mip++) {
             TEST_CHECK(sparse.tileWidth && sparse.tileHeight && sparse.tileDepth);
+
             nri::BindSparseTextureMemoryDesc binding = {};
             binding.texture = &texture;
             binding.region.mipOffset = nri::Dim_t(mip);
@@ -479,6 +489,7 @@ bool SparseTests::BindTexture(nri::Texture& texture, const nri::TextureDesc& des
 
     nri::MemoryDesc memoryDesc = {};
     m_Sparse.GetSparseTextureMemoryDesc(texture, memoryDesc);
+
     nri::Memory* memory = nullptr;
     TEST_CHECK(Allocate(memoryDesc, tileNum, memory));
 
@@ -498,6 +509,7 @@ TextureData SparseTests::MakeTextureData(nri::Format format, const nri::TextureR
     data.rowNum = (region.height + props.blockHeight - 1) / props.blockHeight;
     data.layout.rowPitch = test::Align(data.rowSize, std::max<uint32_t>(m_Context.deviceDesc->memoryAlignment.uploadBufferTextureRow, props.stride));
     data.layout.slicePitch = data.layout.rowPitch * data.rowNum;
+
     const uint32_t alignment = std::max<uint32_t>(m_Context.deviceDesc->memoryAlignment.uploadBufferTextureSlice, props.stride);
 
     while (data.layout.slicePitch % alignment)
@@ -526,6 +538,7 @@ void SparseTests::TextureBarrier(nri::Texture& texture, const nri::TextureRegion
     textureBarrier.layerOffset = region.layerOffset;
     textureBarrier.layerNum = 1;
     textureBarrier.planes = nri::PlaneBits::COLOR;
+
     nri::BarrierDesc barrier = {};
     barrier.textures = &textureBarrier;
     barrier.textureNum = 1;
@@ -568,6 +581,7 @@ bool SparseTests::ReadTexture(nri::Texture& texture, const TextureData& expected
 
     const uint8_t* actual = (const uint8_t*)m_Context.core.MapBuffer(*readback, 0, nri::WHOLE_SIZE);
     TEST_CHECK(actual);
+
     bool passed = true;
 
     for (uint32_t z = 0; z < expected.region.depth; z++) {
@@ -599,6 +613,7 @@ bool SparseTests::TestTexture(nri::TextureDesc desc, const char* name) {
     }
 
     nri::Texture* texture = nullptr;
+
     nri::TextureSparseDesc sparse = {};
     TEST_CHECK(CreateTexture(desc, texture, sparse));
     printf("INFO  %s: tiles %u x %u x %u, standard/packed mips %u/%u, packed tiles/layer %u\n", name,
@@ -634,12 +649,16 @@ bool SparseTests::TestTexture(nri::TextureDesc desc, const char* name) {
         region.height = nri::Dim_t(desc.height - region.y);
         region.depth = nri::Dim_t(desc.depth - region.z);
         region.planes = nri::PlaneBits::COLOR;
+
         nri::MemoryDesc memoryDesc = {};
         m_Sparse.GetSparseTextureMemoryDesc(*texture, memoryDesc);
+
         nri::Memory* memory = nullptr;
         TEST_CHECK(Allocate(memoryDesc, 2, memory));
+
         nri::BindSparseTextureMemoryDesc binding = {texture, region, memory, TILE_SIZE, false};
         TEST_CHECK(Bind(nullptr, 0, &binding, 1));
+
         TextureData expected = subresources.front();
         const nri::FormatProps& props = *nri::nriGetFormatProps(desc.format);
         auto verifyUpdate = [&](const TextureData& update) {
@@ -662,6 +681,7 @@ bool SparseTests::TestTexture(nri::TextureDesc desc, const char* name) {
 
         if (m_Context.deviceDesc->tiers.sparseResources >= 2) {
             TEST_CHECK(WriteTexture(*texture, MakeTextureData(desc.format, region, 0xF3), false));
+
             const TextureData zero = MakeTextureData(desc.format, region, 0, true);
             TEST_CHECK(ReadTexture(*texture, zero));
             TEST_CHECK(verifyUpdate(zero));
@@ -669,14 +689,18 @@ bool SparseTests::TestTexture(nri::TextureDesc desc, const char* name) {
 
         binding.memory = memory;
         TEST_CHECK(Bind(nullptr, 0, &binding, 1));
+
         const TextureData secondUpdate = MakeTextureData(desc.format, region, 0x63);
         TEST_CHECK(RoundTrip(*texture, secondUpdate, false));
         TEST_CHECK(verifyUpdate(secondUpdate));
     }
+
     return test::Report(name, true);
 }
 
 bool SparseTests::TestRepeatedTexture() {
+    nri::Texture* texture = nullptr;
+
     nri::TextureDesc desc = {};
     desc.type = nri::TextureType::TEXTURE_2D;
     desc.usage = nri::TextureUsageBits::SHADER_RESOURCE;
@@ -687,7 +711,7 @@ bool SparseTests::TestRepeatedTexture() {
     desc.layerNum = 1;
     desc.mipNum = 1;
     desc.sampleNum = 1;
-    nri::Texture* texture = nullptr;
+
     nri::TextureSparseDesc sparse = {};
     TEST_CHECK(CreateTexture(desc, texture, sparse));
 
@@ -699,6 +723,7 @@ bool SparseTests::TestRepeatedTexture() {
 
     nri::MemoryDesc memoryDesc = {};
     m_Sparse.GetSparseTextureMemoryDesc(*texture, memoryDesc);
+
     nri::Memory* memory = nullptr;
     TEST_CHECK(Allocate(memoryDesc, 2, memory));
 
@@ -728,6 +753,8 @@ bool SparseTests::TestMixed() {
     nri::Buffer* buffer = nullptr;
     TEST_CHECK(CreateBuffer(TILE_SIZE, buffer));
 
+    nri::Texture* texture = nullptr;
+
     nri::TextureDesc desc = {};
     desc.type = nri::TextureType::TEXTURE_2D;
     desc.usage = nri::TextureUsageBits::SHADER_RESOURCE;
@@ -738,7 +765,7 @@ bool SparseTests::TestMixed() {
     desc.mipNum = 1;
     desc.layerNum = 1;
     desc.sampleNum = 1;
-    nri::Texture* texture = nullptr;
+
     nri::TextureSparseDesc sparse = {};
     TEST_CHECK(CreateTexture(desc, texture, sparse));
 
@@ -746,6 +773,7 @@ bool SparseTests::TestMixed() {
     nri::MemoryDesc textureMemory = {};
     m_Sparse.GetSparseBufferMemoryDesc(*buffer, bufferMemory);
     m_Sparse.GetSparseTextureMemoryDesc(*texture, textureMemory);
+
     nri::Memory* first = nullptr;
     nri::Memory* second = nullptr;
     TEST_CHECK(Allocate(bufferMemory, 2, first));
@@ -794,7 +822,9 @@ bool SparseTests::TestAttachment(nri::Format format) {
         desc.optimizedClearValue.color.ui = {17, 31, 53, 71};
 
     desc.depth = desc.layerNum = desc.mipNum = desc.sampleNum = 1;
+
     nri::Texture* texture = nullptr;
+
     nri::TextureSparseDesc sparse = {};
     const nri::Result result = m_Sparse.CreateSparseTexture(*m_Context.device, desc, texture);
 
@@ -815,13 +845,15 @@ bool SparseTests::TestAttachment(nri::Format format) {
     region.height = desc.height;
     region.depth = 1;
     region.planes = nri::PlaneBits::COLOR;
+
     TextureData expected = MakeTextureData(desc.format, region, 0, true);
     TEST_CHECK(WriteTexture(*texture, expected, true));
+
+    nri::Descriptor* descriptor = nullptr;
 
     nri::TextureViewDesc view = {};
     view.texture = texture;
     view.type = nri::TextureView::COLOR_ATTACHMENT;
-    nri::Descriptor* descriptor = nullptr;
     TEST_CHECK(m_Context.core.CreateTextureView(view, descriptor));
     m_Context.Track(descriptor);
 
@@ -831,9 +863,11 @@ bool SparseTests::TestAttachment(nri::Format format) {
     color.descriptor = descriptor;
     color.loadOp = nri::LoadOp::LOAD;
     color.storeOp = nri::StoreOp::STORE;
+
     nri::RenderingDesc rendering = {};
     rendering.colors = &color;
     rendering.colorNum = 1;
+
     nri::ClearAttachmentDesc clear = {};
     clear.planes = nri::PlaneBits::COLOR;
 
@@ -869,8 +903,10 @@ bool SparseTests::TestAttachment(nri::Format format) {
     if (sparse.standardMipNum && (desc.width > sparse.tileWidth)) {
         nri::MemoryDesc memoryDesc = {};
         m_Sparse.GetSparseTextureMemoryDesc(*texture, memoryDesc);
+
         nri::Memory* memory = nullptr;
         TEST_CHECK(Allocate(memoryDesc, 2, memory));
+
         nri::BindSparseTextureMemoryDesc binding = {};
         binding.texture = texture;
         binding.region.x = sparse.tileWidth;
@@ -917,14 +953,19 @@ bool SparseTests::TestQueues() {
 
         nri::Queue* queue = nullptr;
         TEST_CHECK(m_Context.core.GetQueue(*m_Context.device, type, 0, queue));
+
         nri::Buffer* buffer = nullptr;
         TEST_CHECK(CreateBuffer(TILE_SIZE, buffer));
+
         nri::MemoryDesc memoryDesc = {};
         m_Sparse.GetSparseBufferMemoryDesc(*buffer, memoryDesc);
+
         nri::Memory* memory = nullptr;
         TEST_CHECK(Allocate(memoryDesc, 1, memory));
+
         nri::BindSparseBufferMemoryDesc binding = {buffer, 0, nri::WHOLE_SIZE, memory, 0, false};
         TEST_CHECK(Bind(&binding, 1, nullptr, 0, queue));
+
         std::vector<uint8_t> bytes(size_t(TILE_SIZE), uint8_t(37 + uint32_t(type)));
         TEST_CHECK(WriteBuffer(*buffer, 0, bytes));
         TEST_CHECK(ReadBuffer(*buffer, 0, bytes));
@@ -938,13 +979,15 @@ bool SparseTests::TestWrappers() {
     nri::Buffer* originalBuffer = nullptr;
     TEST_CHECK(CreateBuffer(TILE_SIZE, originalBuffer));
 
+    nri::Texture* originalTexture = nullptr;
+
     nri::TextureDesc desc = {};
     desc.type = nri::TextureType::TEXTURE_2D;
     desc.usage = nri::TextureUsageBits::SHADER_RESOURCE;
     desc.format = nri::Format::RGBA8_UNORM;
     desc.width = desc.height = 256;
     desc.depth = desc.mipNum = desc.layerNum = desc.sampleNum = 1;
-    nri::Texture* originalTexture = nullptr;
+
     nri::TextureSparseDesc sparse = {};
     TEST_CHECK(CreateTexture(desc, originalTexture, sparse));
 
@@ -957,6 +1000,7 @@ bool SparseTests::TestWrappers() {
     if (m_Context.deviceDesc->graphicsAPI == nri::GraphicsAPI::VK) {
         nri::WrapperVKInterface wrapper = {};
         TEST_CHECK(nri::nriGetInterface(*m_Context.device, NRI_INTERFACE(nri::WrapperVKInterface), &wrapper));
+
         nri::BufferVKDesc bufferDesc = {};
         bufferDesc.vkBuffer = nativeBuffer;
         bufferDesc.size = TILE_SIZE;
@@ -964,6 +1008,7 @@ bool SparseTests::TestWrappers() {
         bufferDesc.vkBufferCreateFlags = 0x7; // SPARSE_BINDING | SPARSE_RESIDENCY | SPARSE_ALIASED
         TEST_CHECK(wrapper.CreateBufferVK(*m_Context.device, bufferDesc, buffer));
         m_Context.buffers.insert(m_Context.buffers.begin(), buffer);
+
         nri::TextureVKDesc textureDesc = {};
         textureDesc.vkImage = nativeTexture;
         textureDesc.vkFormat = 37;           // VK_FORMAT_R8G8B8A8_UNORM
@@ -980,11 +1025,13 @@ bool SparseTests::TestWrappers() {
     else if (m_Context.deviceDesc->graphicsAPI == nri::GraphicsAPI::D3D12) {
         nri::WrapperD3D12Interface wrapper = {};
         TEST_CHECK(nri::nriGetInterface(*m_Context.device, NRI_INTERFACE(nri::WrapperD3D12Interface), &wrapper));
+
         nri::BufferD3D12Desc bufferDesc = {};
         bufferDesc.d3d12Resource = (ID3D12Resource*)(uintptr_t)nativeBuffer;
         bufferDesc.reserved = true;
         TEST_CHECK(wrapper.CreateBufferD3D12(*m_Context.device, bufferDesc, buffer));
         m_Context.buffers.insert(m_Context.buffers.begin(), buffer);
+
         nri::TextureD3D12Desc textureDesc = {};
         textureDesc.d3d12Resource = (ID3D12Resource*)(uintptr_t)nativeTexture;
         textureDesc.format = 28; // DXGI_FORMAT_R8G8B8A8_UNORM
@@ -994,10 +1041,12 @@ bool SparseTests::TestWrappers() {
     } else if (m_Context.deviceDesc->graphicsAPI == nri::GraphicsAPI::D3D11) {
         nri::WrapperD3D11Interface wrapper = {};
         TEST_CHECK(nri::nriGetInterface(*m_Context.device, NRI_INTERFACE(nri::WrapperD3D11Interface), &wrapper));
+
         nri::BufferD3D11Desc bufferDesc = {};
         bufferDesc.d3d11Resource = (ID3D11Resource*)(uintptr_t)nativeBuffer;
         TEST_CHECK(wrapper.CreateBufferD3D11(*m_Context.device, bufferDesc, buffer));
         m_Context.buffers.insert(m_Context.buffers.begin(), buffer);
+
         nri::TextureD3D11Desc textureDesc = {};
         textureDesc.d3d11Resource = (ID3D11Resource*)(uintptr_t)nativeTexture;
         textureDesc.format = 28; // DXGI_FORMAT_R8G8B8A8_UNORM
@@ -1020,6 +1069,7 @@ bool SparseTests::TestWrappers() {
 
     nri::MemoryDesc memoryDesc = {};
     m_Sparse.GetSparseBufferMemoryDesc(*buffer, memoryDesc);
+
     nri::Memory* memory = nullptr;
     TEST_CHECK(Allocate(memoryDesc, 1, memory));
 

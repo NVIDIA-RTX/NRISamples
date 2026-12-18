@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Expose descriptor pool ranges as shader-indexed heaps; compare with DescriptorHeapIndexing.
+// Expose descriptor pool ranges as shader-indexed heaps; compare with DescriptorHeapIndexing
 
 #include "NRIFramework.h"
 
@@ -171,6 +171,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -321,7 +322,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     { // Use a descriptor set to populate resource and sampler heap ranges
         NRI_ABORT_ON_FAILURE(NRI.AllocateDescriptorSets(*m_DescriptorPool, *m_PipelineLayout, 0, &m_DescriptorSet, 1, 0));
 
-        // The first set starts at offset zero in both heaps, matching the shader indices.
+        // The first set starts at offset zero in both heaps, matching the shader indices
         uint32_t resourceHeapOffset = uint32_t(-1);
         uint32_t samplerHeapOffset = uint32_t(-1);
         NRI.GetDescriptorSetOffsets(*m_DescriptorSet, resourceHeapOffset, samplerHeapOffset);

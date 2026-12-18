@@ -1,6 +1,6 @@
 // © 2026 NVIDIA Corporation
 
-// Bind two buffers to the same memory and verify each buffer after writing through it.
+// Bind two buffers to the same memory and verify each buffer after writing through it
 
 #include "TestShared.h"
 
@@ -16,6 +16,7 @@ static inline bool CopyAndReadback(test::Context& context, nri::Queue& queue, nr
     nri::GlobalBarrierDesc aliasingBarrier = {};
     aliasingBarrier.before = {nri::AccessBits::COPY_DESTINATION, nri::StageBits::COPY};
     aliasingBarrier.after = {nri::AccessBits::COPY_SOURCE, nri::StageBits::COPY};
+
     nri::BarrierDesc barrierDesc = {};
     barrierDesc.globals = &aliasingBarrier;
     barrierDesc.globalNum = 1;
@@ -45,10 +46,11 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
 
     TEST_CHECK(nri::nriGetInterface(*context.device, NRI_INTERFACE(nri::LegacyInterface), &context.legacy));
 
-    nri::BufferDesc bufferDesc = {};
-    bufferDesc.size = dataSize;
     nri::Buffer* aliasedA = nullptr;
     nri::Buffer* aliasedB = nullptr;
+
+    nri::BufferDesc bufferDesc = {};
+    bufferDesc.size = dataSize;
     TEST_CHECK(context.legacy.CreateBuffer(*context.device, bufferDesc, aliasedA));
     TEST_CHECK(context.legacy.CreateBuffer(*context.device, bufferDesc, aliasedB));
     context.Track(aliasedA);
@@ -58,17 +60,19 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     nri::MemoryDesc memoryDescB = {};
     context.legacy.GetBufferMemoryDesc(*aliasedA, nri::MemoryLocation::DEVICE, memoryDescA);
     context.legacy.GetBufferMemoryDesc(*aliasedB, nri::MemoryLocation::DEVICE, memoryDescB);
+
     if (memoryDescA.type != memoryDescB.type) {
         printf("FAIL  Identical buffers returned incompatible memory types\n");
 
         return false;
     }
 
+    nri::Memory* memory = nullptr;
+
     nri::AllocateMemoryDesc allocateMemoryDesc = {};
     allocateMemoryDesc.size = std::max(memoryDescA.size, memoryDescB.size);
     allocateMemoryDesc.type = memoryDescA.type;
     allocateMemoryDesc.priority = 0.5f;
-    nri::Memory* memory = nullptr;
     TEST_CHECK(context.core.AllocateMemory(*context.device, allocateMemoryDesc, memory));
     context.Track(memory);
 
@@ -96,6 +100,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
 
     nri::Queue* queue = nullptr;
     TEST_CHECK(context.core.GetQueue(*context.device, nri::QueueType::GRAPHICS, 0, queue));
+
     nri::CommandAllocator* commandAllocator = nullptr;
     nri::CommandBuffer* commandBuffer = nullptr;
     TEST_CHECK(context.CreateCommandObjects(*queue, commandAllocator, commandBuffer));

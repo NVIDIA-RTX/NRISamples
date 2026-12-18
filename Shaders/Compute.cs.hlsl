@@ -2,17 +2,15 @@
 
 #include "NRI.hlsl"
 
-// LowLatency.cpp uses an 8-byte structured-buffer stride for this synthetic GPU workload.
-struct WorkloadData
-{
+// LowLatency.cpp uses an 8-byte structured-buffer stride for this synthetic GPU workload
+struct WorkloadData {
     float value;
     float unused;
 };
 
 NRI_RESOURCE(RWStructuredBuffer<WorkloadData>, buffer, u, 0, 0);
 
-uint3 pcg3d(uint3 v)
-{
+uint3 pcg3d(uint3 v) {
     v = v * 1664525u + 1013904223u;
 
     v.x += v.y * v.z;
@@ -29,14 +27,14 @@ uint3 pcg3d(uint3 v)
 }
 
 [numthreads(256, 1, 1)]
-void main(uint threadID : SV_DispatchThreadId)
-{
+void main(uint threadID : SV_DispatchThreadId) {
     float value = buffer[threadID].value;
     uint3 result = uint3(asuint(value), asuint(value) >> 12, asuint(value) * asuint(value));
 
     [loop]
     for (uint i = 0; i < 128; i++)
-        result = pcg3d(result);
+        result
+        = pcg3d(result);
 
     buffer[threadID].value = result.x * result.y * result.z;
 }

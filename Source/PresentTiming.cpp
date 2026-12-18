@@ -365,6 +365,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         swapChainDesc.height = (uint16_t)GetOutputResolution().y;
         swapChainDesc.textureNum = GetOptimalSwapChainTextureNum();
         swapChainDesc.queuedFrameNum = GetQueuedFrameNum();
+
         const nri::Result result = NRI.CreateSwapChain(*m_Device, swapChainDesc, m_SwapChain);
 
         if (result == nri::Result::UNSUPPORTED) {
@@ -561,6 +562,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
 int main(int argc, char** argv) {
     SampleBase::EnableMemoryLeakDetection(0);
+
     Sample sample;
 
     if (!sample.Create(argc, argv, "PresentTiming"))

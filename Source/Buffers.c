@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Standalone C example: copy, zero and read back buffers, including overlapping self-copies.
+// Standalone C example: copy, zero and read back buffers, including overlapping self-copies
 
 #include <inttypes.h>
 #include <memory.h>

@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Index resource and sampler heaps directly from a compute shader; compare with DescriptorPoolIndexing.
+// Index resource and sampler heaps directly from a compute shader; compare with DescriptorPoolIndexing
 
 #include "NRIFramework.h"
 
@@ -174,6 +174,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));

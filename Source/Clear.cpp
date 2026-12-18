@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Clear the swap chain to red, then use attachment clears to paint green and blue horizontal bands.
+// Clear the swap chain to red, then use attachment clears to paint green and blue horizontal bands
 
 #include "NRIFramework.h"
 
@@ -132,6 +132,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -198,10 +199,12 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             int16_t bandOffset = (int16_t)bandHeight;
 
             clearDesc.value.color.f = {0.0f, 1.0f, 0.0f, 1.0f};
+
             nri::Rect middleBand = {0, bandOffset, width, bandHeight};
             NRI.CmdClearAttachments(commandBuffer, &clearDesc, 1, &middleBand, 1);
 
             clearDesc.value.color.f = {0.0f, 0.0f, 1.0f, 1.0f};
+
             nri::Rect bottomBand = {0, static_cast<int16_t>(bandOffset * 2), width, bandHeight};
             NRI.CmdClearAttachments(commandBuffer, &clearDesc, 1, &bottomBand, 1);
         }

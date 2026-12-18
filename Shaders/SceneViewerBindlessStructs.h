@@ -1,7 +1,6 @@
-// Included by BindlessSceneViewer.cpp and its shaders; keep buffer layouts shared here.
+// Included by BindlessSceneViewer.cpp and its shaders; keep buffer layouts shared here
 
-struct CullingConstants
-{
+struct CullingConstants {
     float4 Frustum;
     uint32_t DrawCount;
     uint32_t EnableCulling;
@@ -10,8 +9,7 @@ struct CullingConstants
     uint32_t ScreenHeight;
 };
 
-struct MaterialData
-{
+struct MaterialData {
     float4 baseColorAndMetallic;
     float4 emissiveColorAndRoughness;
 
@@ -21,8 +19,7 @@ struct MaterialData
     uint32_t emissiveTexIndex;
 };
 
-struct MeshData
-{
+struct MeshData {
     uint32_t vtxOffset;
     uint32_t vtxCount;
 
@@ -30,14 +27,12 @@ struct MeshData
     uint32_t idxCount;
 };
 
-struct InstanceData
-{
+struct InstanceData {
     uint32_t meshIndex;
     uint32_t materialIndex;
 };
 
-NRI_RESOURCE( cbuffer, GlobalConstants, b, 0, 0 )
-{
+NRI_RESOURCE(cbuffer, GlobalConstants, b, 0, 0) {
     float4x4 gWorldToClip;
     float3 gCameraPos;
 };

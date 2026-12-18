@@ -116,6 +116,7 @@ static inline bool VerifyColor(const uint8_t* data, const char* name, nri::Forma
 static inline float ReadDepth(const uint8_t* data, uint32_t x, uint32_t y, nri::Format depthFormat) {
     uint32_t texel;
     memcpy(&texel, data + y * ROW_PITCH + x * sizeof(uint32_t), sizeof(texel));
+
     if (depthFormat == nri::Format::D24_UNORM_S8_UINT)
         return (texel & 0xFFFFFF) / 16777215.0f;
 
@@ -169,10 +170,11 @@ static inline bool TestPlaneRoundTrip(test::Context& context, nri::Queue& queue,
     nri::Descriptor* view = nullptr;
     TEST_CHECK(CreateTexture(context, depthFormat, 1, true, texture, view));
 
-    nri::BufferDesc bufferDesc = {};
-    bufferDesc.size = PLANE_SIZE * 2;
     nri::Buffer* upload = nullptr;
     nri::Buffer* readback = nullptr;
+
+    nri::BufferDesc bufferDesc = {};
+    bufferDesc.size = PLANE_SIZE * 2;
     TEST_CHECK(context.CreateBuffer(bufferDesc, nri::MemoryLocation::HOST_UPLOAD, upload));
     TEST_CHECK(context.CreateBuffer(bufferDesc, nri::MemoryLocation::HOST_READBACK, readback));
 
@@ -180,6 +182,7 @@ static inline bool TestPlaneRoundTrip(test::Context& context, nri::Queue& queue,
     uint8_t* src = (uint8_t*)context.core.MapBuffer(*upload, 0, nri::WHOLE_SIZE);
     TEST_CHECK(src != nullptr);
     memset(src, 0, PLANE_SIZE * 2);
+
     for (uint32_t y = 0; y < SIZE; y++) {
         for (uint32_t x = 0; x < SIZE; x++) {
             const float depth = (y * SIZE + x + 1) / 128.0f;
@@ -236,7 +239,7 @@ static inline bool TestPlaneRoundTrip(test::Context& context, nri::Queue& queue,
 }
 
 // Exercise attachment resolve scopes independently of SAMPLE_ZERO support: arrays, a destination mip,
-// global barriers between resolves, and read-only/mixed depth-stencil sources (with shader-read usage).
+// global barriers between resolves, and read-only/mixed depth-stencil sources (with shader-read usage)
 static inline bool TestAttachmentResolve(test::Context& context, nri::Queue& queue, nri::Format format, bool depthStencil) {
     const nri::ResolveOps& ops = context.deviceDesc->resolve.attachment;
     nri::ResolveOpBits supported = ops.color;
@@ -252,19 +255,22 @@ static inline bool TestAttachmentResolve(test::Context& context, nri::Queue& que
         resolveOp = nri::ResolveOp::AVERAGE;
     else {
         printf("SKIP  Attachment resolve scope test (%s): no supported MIN, SAMPLE_ZERO or AVERAGE resolve\n", nriGetFormatProps(format)->name);
+
         return true;
     }
 
     nri::FormatSupportBits required = (depthStencil ? nri::FormatSupportBits::DEPTH_STENCIL_ATTACHMENT : nri::FormatSupportBits::COLOR_ATTACHMENT)
         | nri::FormatSupportBits::MULTISAMPLE_4X | nri::FormatSupportBits::MULTISAMPLE_RESOLVE;
+
     if (!HasSupport(context, format, required)) {
         printf("SKIP  Attachment resolve scope test (%s): format does not support the required attachment, MSAA or resolve usage\n", nriGetFormatProps(format)->name);
+
         return true;
     }
 
     context.skipped = false;
 
-    // WGPU has no multisampled arrays; D3D11 currently resolves a single attachment layer.
+    // WGPU has no multisampled arrays; D3D11 currently resolves a single attachment layer
     const nri::GraphicsAPI graphicsAPI = context.deviceDesc->graphicsAPI;
     const nri::Dim_t layerNum = (graphicsAPI == nri::GraphicsAPI::D3D11 || graphicsAPI == nri::GraphicsAPI::WGPU) ? 1 : 2;
 
@@ -276,6 +282,7 @@ static inline bool TestAttachmentResolve(test::Context& context, nri::Queue& que
     textureDesc.width = textureDesc.height = SIZE;
     textureDesc.layerNum = layerNum;
     textureDesc.sampleNum = 4;
+
     nri::Texture* source = nullptr;
     TEST_CHECK(context.CreateTexture(textureDesc, nri::MemoryLocation::DEVICE, source));
 
@@ -283,6 +290,7 @@ static inline bool TestAttachmentResolve(test::Context& context, nri::Queue& que
     textureDesc.layerNum = 3;
     textureDesc.mipNum = 2;
     textureDesc.sampleNum = 1;
+
     nri::Texture* destination = nullptr;
     TEST_CHECK(context.CreateTexture(textureDesc, nri::MemoryLocation::DEVICE, destination));
 
@@ -295,9 +303,10 @@ static inline bool TestAttachmentResolve(test::Context& context, nri::Queue& que
     viewDesc.format = format;
     viewDesc.mipNum = viewDesc.sliceNum = 1;
     viewDesc.layerNum = layerNum;
+
     const uint32_t passNum = depthStencil ? 4 : 2;
     for (uint32_t pass = 0; pass < passNum; pass++) {
-        // Test both explicit and implicit attachment layouts on input-attachment textures.
+        // Test both explicit and implicit attachment layouts on input-attachment textures
         viewDesc.layout = depthStencil ? layouts[pass] : (pass ? nri::Layout::UNDEFINED : nri::Layout::COLOR_ATTACHMENT);
         TEST_CHECK(context.core.CreateTextureView(viewDesc, sourceViews[pass]));
         context.Track(sourceViews[pass]);
@@ -306,13 +315,15 @@ static inline bool TestAttachmentResolve(test::Context& context, nri::Queue& que
     viewDesc.texture = destination;
     viewDesc.layout = depthStencil ? nri::Layout::DEPTH_STENCIL_ATTACHMENT : nri::Layout::COLOR_ATTACHMENT;
     viewDesc.mipOffset = viewDesc.layerOffset = 1;
+
     nri::Descriptor* destinationView = nullptr;
     TEST_CHECK(context.core.CreateTextureView(viewDesc, destinationView));
     context.Track(destinationView);
 
+    nri::Buffer* readback = nullptr;
+
     nri::BufferDesc readbackDesc = {};
     readbackDesc.size = PLANE_SIZE * 4;
-    nri::Buffer* readback = nullptr;
     TEST_CHECK(context.CreateBuffer(readbackDesc, nri::MemoryLocation::HOST_READBACK, readback));
 
     nri::CommandAllocator* allocator = nullptr;
@@ -330,16 +341,22 @@ static inline bool TestAttachmentResolve(test::Context& context, nri::Queue& que
     barriers[1].mipNum = 1;
     barriers[1].layerNum = layerNum;
     barriers[1].after = depthStencil ? DEPTH_RESOLVE_ATTACHMENT_DST_STATE : COLOR_RESOLVE_ATTACHMENT_DST_STATE;
+
     nri::BarrierDesc barrierDesc = {};
     barrierDesc.textures = barriers;
+
     for (uint32_t pass = 0; pass < passNum; pass++) {
         barriers[0].after = depthStencil ? DEPTH_RESOLVE_ATTACHMENT_SRC_STATE : COLOR_RESOLVE_ATTACHMENT_SRC_STATE;
+
         if (!depthStencil && pass)
             barriers[0].after.stages = nri::StageBits::GRAPHICS | nri::StageBits::RESOLVE_ATTACHMENT;
+
         if (depthStencil) {
             barriers[0].after.layout = layouts[pass];
+
             if (pass == 1)
                 barriers[0].after.access = nri::AccessBits::DEPTH_STENCIL_ATTACHMENT_READ | nri::AccessBits::RESOLVE_ATTACHMENT_SOURCE;
+
             if (pass) {
                 barriers[0].after.access |= nri::AccessBits::SHADER_RESOURCE;
                 barriers[0].after.stages |= nri::StageBits::FRAGMENT_SHADER;
@@ -377,6 +394,7 @@ static inline bool TestAttachmentResolve(test::Context& context, nri::Queue& que
 
         nri::GlobalBarrierDesc global = {};
         global.before = global.after = {nri::AccessBits::RESOLVE_ATTACHMENT_DESTINATION, nri::StageBits::RESOLVE_ATTACHMENT};
+
         nri::BarrierDesc globalDesc = {};
         globalDesc.globals = &global;
         globalDesc.globalNum = 1;
@@ -399,6 +417,7 @@ static inline bool TestAttachmentResolve(test::Context& context, nri::Queue& que
     }
 
     TEST_CHECK(context.SubmitAndWait(queue, *commandBuffer));
+
     const uint8_t* data = (const uint8_t*)context.core.MapBuffer(*readback, 0, nri::WHOLE_SIZE);
     TEST_CHECK(data != nullptr);
 
@@ -421,6 +440,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings, n
         return context.skipped;
 
     context.skipped = true; // cleared when a supported subtest runs
+
     nri::Queue* queue = nullptr;
     TEST_CHECK(context.core.GetQueue(*context.device, nri::QueueType::GRAPHICS, 0, queue));
 
@@ -449,11 +469,12 @@ static inline bool Run(test::Context& context, const test::Settings& settings, n
 
     // Pipelines
     nri::RootConstantDesc rootConstant = {0, sizeof(RootConstants), nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER};
+    nri::PipelineLayout* pipelineLayout = nullptr;
+
     nri::PipelineLayoutDesc pipelineLayoutDesc = {};
     pipelineLayoutDesc.rootConstantNum = 1;
     pipelineLayoutDesc.rootConstants = &rootConstant;
     pipelineLayoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
-    nri::PipelineLayout* pipelineLayout = nullptr;
     TEST_CHECK(context.core.CreatePipelineLayout(*context.device, pipelineLayoutDesc, pipelineLayout));
     context.Track(pipelineLayout);
 
@@ -488,6 +509,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings, n
 
     Resources resources = {};
     resources.pipelineLayout = pipelineLayout;
+
     for (uint32_t i = 0; i < 3; i++) {
         multisample.sampleMask = SAMPLE_MASKS[i];
         TEST_CHECK(context.core.CreateGraphicsPipeline(*context.device, pipelineDesc, resources.pipelines[i]));
@@ -514,9 +536,10 @@ static inline bool Run(test::Context& context, const test::Settings& settings, n
     TEST_CHECK(CreateTexture(context, depthFormat, 1, true, depthCommandResolve, depthCommandResolveView));
     TEST_CHECK(CreateTexture(context, depthFormat, 1, true, depthIndependentResolve, depthIndependentResolveView));
 
+    nri::Buffer* readback = nullptr;
+
     nri::BufferDesc readbackDesc = {};
     readbackDesc.size = PLANE_SIZE * 2 * 5;
-    nri::Buffer* readback = nullptr;
     TEST_CHECK(context.CreateBuffer(readbackDesc, nri::MemoryLocation::HOST_READBACK, readback));
 
     nri::CommandAllocator* allocator = nullptr;

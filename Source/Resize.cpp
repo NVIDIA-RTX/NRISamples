@@ -1,6 +1,6 @@
 // © 2023 NVIDIA Corporation
 
-// Recreate the swap chain as the window size and fullscreen state change.
+// Recreate the swap chain as the window size and fullscreen state change
 
 #include "NRIFramework.h"
 
@@ -168,6 +168,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -218,6 +219,7 @@ void Sample::PrepareFrame(uint32_t) {
 
     int framebufferWidth, framebufferHeight;
     glfwGetFramebufferSize(m_Window, &framebufferWidth, &framebufferHeight);
+
     if (framebufferWidth > 0 && framebufferHeight > 0 && (m_OutputResolution.x != (uint32_t)framebufferWidth || m_OutputResolution.y != (uint32_t)framebufferHeight)) {
         m_OutputResolution = uint2(framebufferWidth, framebufferHeight);
         ResizeSwapChain();
@@ -276,6 +278,7 @@ void Sample::ResizeSwapChain() {
     nri::Format swapChainFormat = NRI.GetTextureDesc(*swapChainTextures[0]).format;
 
     m_SwapChainTextures.clear();
+
     for (uint32_t i = 0; i < swapChainTextureNum; i++) {
         nri::TextureViewDesc textureViewDesc = {swapChainTextures[i], nri::TextureView::COLOR_ATTACHMENT, swapChainFormat};
 

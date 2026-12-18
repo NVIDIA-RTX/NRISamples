@@ -1,6 +1,6 @@
 // © 2026 NVIDIA Corporation
 
-// Move data between copy and graphics queues, then verify readback and copy-queue timestamps.
+// Move data between copy and graphics queues, then verify readback and copy-queue timestamps
 
 #include "TestShared.h"
 
@@ -36,10 +36,11 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
     dataLayout.rowPitch = (rowSize + rowAlignment - 1) / rowAlignment * rowAlignment;
     dataLayout.slicePitch = (dataLayout.rowPitch * height + sliceAlignment - 1) / sliceAlignment * sliceAlignment;
 
-    nri::BufferDesc bufferDesc = {};
-    bufferDesc.size = uint64_t(dataLayout.slicePitch) * 2;
     nri::Buffer* uploadBuffer = nullptr;
     nri::Buffer* readbackBuffer = nullptr;
+
+    nri::BufferDesc bufferDesc = {};
+    bufferDesc.size = uint64_t(dataLayout.slicePitch) * 2;
     TEST_CHECK(context.CreateBuffer(bufferDesc, nri::MemoryLocation::HOST_UPLOAD, uploadBuffer));
 
     bufferDesc.size = uint64_t(dataLayout.slicePitch) * 3;
@@ -47,6 +48,7 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
 
     uint8_t* uploadData = (uint8_t*)context.core.MapBuffer(*uploadBuffer, 0, nri::WHOLE_SIZE);
     TEST_CHECK(uploadData);
+
     for (uint32_t y = 0; y < height; y++) {
         for (uint32_t x = 0; x < rowSize; x++) {
             const uint32_t i = y * rowSize + x;
@@ -65,6 +67,7 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
     if (sharingMode == nri::SharingMode::EXCLUSIVE)
         textureDesc.usage |= nri::TextureUsageBits::COLOR_ATTACHMENT;
     textureDesc.sharingMode = sharingMode;
+
     nri::Texture* texture = nullptr;
     TEST_CHECK(context.CreateTexture(textureDesc, nri::MemoryLocation::DEVICE, texture));
 
@@ -87,6 +90,7 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
     textureBarrier.mipNum = 1;
     textureBarrier.layerNum = 1;
     textureBarrier.planes = nri::PlaneBits::COLOR;
+
     nri::BarrierDesc barrierDesc = {};
     barrierDesc.textures = &textureBarrier;
     barrierDesc.textureNum = 1;
@@ -108,16 +112,16 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
     TEST_CHECK(context.core.CreateFence(*context.device, {}, fence));
     context.Track(fence);
 
-    // COPY first use and COPY_DESTINATION hand-off to GRAPHICS.
+    // COPY first use and COPY_DESTINATION hand-off to GRAPHICS
     barrier(0, undefined, copyDst);
     context.core.CmdUploadBufferToTexture(*commands[0], *texture, region, *uploadBuffer, dataLayout);
 
-    // Concurrent images transition on the source queue; the destination does not repeat the transition.
+    // Concurrent images transition on the source queue; the destination does not repeat the transition
     barrier(0, copyDst, firstHandoff, &copyQueue, &graphicsQueue);
     TEST_CHECK(SubmitTextureCommands(context, copyQueue, *commands[0], *fence, 1));
 
     // Each exclusive Vulkan hand-off repeats the same layouts on release and acquire.
-    // Graphics-only transitions are separate, so no shader layout or stage reaches a COPY list.
+    // Graphics-only transitions are separate, so no shader layout or stage reaches a COPY list
     barrier(1, firstHandoff, firstHandoff, &copyQueue, &graphicsQueue);
     barrier(1, firstHandoff, copySrc);
     context.core.CmdReadbackTextureToBuffer(*commands[1], *readbackBuffer, dataLayout, *texture, region);
@@ -126,7 +130,7 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
     barrier(1, copyDst, copyDst, &graphicsQueue, &copyQueue);
     TEST_CHECK(SubmitTextureCommands(context, graphicsQueue, *commands[1], *fence, 2));
 
-    // GRAPHICS -> COPY with COPY_DESTINATION, followed by a native copy-queue access transition.
+    // GRAPHICS -> COPY with COPY_DESTINATION, followed by a native copy-queue access transition
     barrier(2, copyDst, copyDst, &graphicsQueue, &copyQueue);
 
     dataLayout.offset = dataLayout.slicePitch;
@@ -135,7 +139,7 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
     barrier(2, copySrc, copySrc, &copyQueue, &graphicsQueue);
     TEST_CHECK(SubmitTextureCommands(context, copyQueue, *commands[2], *fence, 3));
 
-    // COPY -> GRAPHICS with COPY_SOURCE; use explicit graphics layouts before handing it back.
+    // COPY -> GRAPHICS with COPY_SOURCE; use explicit graphics layouts before handing it back
     barrier(3, copySrc, copySrc, &copyQueue, &graphicsQueue);
     barrier(3, copySrc, shaderRead);
     barrier(3, shaderRead, copySrc);
@@ -143,7 +147,7 @@ static inline bool TestTextureQueues(test::Context& context, nri::Queue& graphic
     barrier(3, copySrc, copySrc, &graphicsQueue, &copyQueue);
     TEST_CHECK(SubmitTextureCommands(context, graphicsQueue, *commands[3], *fence, 4));
 
-    // GRAPHICS -> COPY with COPY_SOURCE, followed by readback on COPY.
+    // GRAPHICS -> COPY with COPY_SOURCE, followed by readback on COPY
     barrier(4, copySrc, copySrc, &graphicsQueue, &copyQueue);
 
     dataLayout.offset = uint64_t(dataLayout.slicePitch) * 2;
@@ -191,11 +195,12 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     for (uint32_t i = 0; i < dataSize; i++)
         expected[i] = uint8_t(i * 37 + 13);
 
-    nri::BufferDesc bufferDesc = {};
-    bufferDesc.size = dataSize;
     nri::Buffer* uploadBuffer = nullptr;
     nri::Buffer* deviceBuffer = nullptr;
     nri::Buffer* readbackBuffer = nullptr;
+
+    nri::BufferDesc bufferDesc = {};
+    bufferDesc.size = dataSize;
     TEST_CHECK(context.CreateBuffer(bufferDesc, nri::MemoryLocation::HOST_UPLOAD, uploadBuffer));
     TEST_CHECK(context.CreateBuffer(bufferDesc, nri::MemoryLocation::DEVICE, deviceBuffer));
     TEST_CHECK(context.CreateBuffer(bufferDesc, nri::MemoryLocation::HOST_READBACK, readbackBuffer));
@@ -259,9 +264,10 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     bool passed = test::VerifyBytes(context.core, *readbackBuffer, expected.data(), dataSize);
 
     if (timestampQueryPool) {
+        nri::Buffer* timestampReadbackBuffer = nullptr;
+
         nri::BufferDesc timestampBufferDesc = {};
         timestampBufferDesc.size = sizeof(uint64_t);
-        nri::Buffer* timestampReadbackBuffer = nullptr;
         TEST_CHECK(context.CreateBuffer(timestampBufferDesc, nri::MemoryLocation::HOST_READBACK, timestampReadbackBuffer));
 
         nri::Queue& resolveQueue = context.deviceDesc->other.timestampCopyQueueResolveOnCopyQueue ? *copyQueue : *graphicsQueue;

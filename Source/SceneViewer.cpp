@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Render a scene with material descriptor sets, shading-rate controls, and pipeline statistics.
+// Render a scene with material descriptor sets, shading-rate controls, and pipeline statistics
 
 #include "NRI.hlsl"
 #include "NRIFramework.h"
@@ -180,6 +180,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -372,7 +373,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         NRI_ABORT_ON_FAILURE(NRI.CreateTexture(*m_Device, textureDesc, shadingRateTexture));
         m_Textures.push_back(shadingRateTexture);
 
-        // Use 1x1 shading on the left half and 4x4 shading on the right half.
+        // Use 1x1 shading on the left half and 4x4 shading on the right half
         shadingRateData = (uint8_t*)malloc(shadingRateTexWidth * shadingRateTexHeight);
 
         uint8_t* p = shadingRateData;
@@ -391,6 +392,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
         nri::BufferDesc bufferDesc = {};
         bufferDesc.size = constantBufferSize * GetQueuedFrameNum();
         bufferDesc.usage = nri::BufferUsageBits::CONSTANT;
+
         nri::Buffer* buffer;
         NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, buffer));
         m_Buffers.push_back(buffer);
@@ -450,6 +452,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     {
         // Material textures
         m_Descriptors.resize(textureNum);
+
         for (uint32_t i = 0; i < textureNum; i++) {
             const utils::Texture& texture = *m_Scene.textures[i];
 
@@ -723,7 +726,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         barrierDesc.textures = &textureBarriers;
         NRI.CmdBarrier(commandBuffer, barrierDesc);
 
-        // Programmable sample locations: combining them with VRS can remove the D3D11 device.
+        // Programmable sample locations: combining them with VRS can remove the D3D11 device
         if (deviceDesc.tiers.sampleLocations >= 2 && deviceDesc.graphicsAPI != nri::GraphicsAPI::D3D11) {
             static const nri::SampleLocation samplePos[4] = {
                 {-6, -2},
@@ -735,7 +738,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
             NRI.CmdSetSampleLocations(commandBuffer, samplePos + (frameIndex % 4), 1, 1);
         }
 
-        // Set the shading rate and combine per-primitive and attachment rates when supported.
+        // Set the shading rate and combine per-primitive and attachment rates when supported
         if (deviceDesc.tiers.shadingRate) {
             nri::ShadingRateDesc shadingRateDesc = {};
             if (deviceDesc.tiers.shadingRate >= 2) {

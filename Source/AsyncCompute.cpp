@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Compare serial and asynchronous compute: graphics and compute run independently, then composition waits for both.
+// Compare serial and asynchronous compute: graphics and compute run independently, then composition waits for both
 
 #include "NRIFramework.h"
 
@@ -152,6 +152,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     NRI.SetDebugName(m_GraphicsQueue, "GraphicsQueue");
 
     NRI.GetQueue(*m_Device, nri::QueueType::COMPUTE, 0, m_ComputeQueue);
+
     if (m_ComputeQueue)
         NRI.SetDebugName(m_ComputeQueue, "ComputeQueue");
 
@@ -206,8 +207,10 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocatorGraphics));
+
         for (nri::CommandBuffer*& commandBuffer : queuedFrame.commandBufferGraphics)
             NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocatorGraphics, commandBuffer));
 
@@ -578,7 +581,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
             { // Submit the "Composition" task into the "GRAPHICS" queue
                 nri::QueueSubmitDesc compositionTask = {};
-                compositionTask.waitFences = &computeFinishedFence; // Graphics is ordered on this queue; only compute needs a cross-queue wait.
+                compositionTask.waitFences = &computeFinishedFence; // Graphics is ordered on this queue; only compute needs a cross-queue wait
                 compositionTask.waitFenceNum = 1;
                 compositionTask.commandBuffers = &commandBufferArray[2];
                 compositionTask.commandBufferNum = 1;

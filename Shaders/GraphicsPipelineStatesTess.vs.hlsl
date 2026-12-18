@@ -16,4 +16,3 @@ ControlPoint main(uint vertexId : SV_VertexID) {
 
     return output;
 }
-

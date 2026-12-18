@@ -1,6 +1,6 @@
 // © 2026 NVIDIA Corporation
 
-// Read back timestamp and empty occlusion queries, then request a calibrated timestamp pair.
+// Read back timestamp and empty occlusion queries, then request a calibrated timestamp pair
 
 #include "TestShared.h"
 
@@ -100,7 +100,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
         renderingDesc.colorNum = 1;
         context.core.CmdBeginRendering(*commandBuffer, renderingDesc);
 
-        // No draws between begin/end: the occlusion result must be zero.
+        // No draws between begin/end: the occlusion result must be zero
         context.core.CmdBeginQuery(*commandBuffer, *occlusionPool, 0);
         context.core.CmdEndQuery(*commandBuffer, *occlusionPool, 0);
         context.core.CmdEndRendering(*commandBuffer);

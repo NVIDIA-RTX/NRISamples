@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Record many box draws across worker threads and compare single-queue submission strategies.
+// Record many box draws across worker threads and compare single-queue submission strategies
 
 #if _WIN32
 #    include <windows.h>
@@ -12,7 +12,7 @@
 #include <atomic>
 #include <thread>
 
-// sse2neon.h already provides _mm_pause on ARM.
+// sse2neon.h already provides _mm_pause on ARM
 #if !(defined(__arm__) || defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM))
 #    include <xmmintrin.h>
 #endif
@@ -483,6 +483,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         commandBuffers[0] = queuedFrame.commandBufferPre;
         commandBuffers[1 + threadNum] = queuedFrame.commandBufferPost;
+
         for (uint32_t i = 0; i < threadNum; i++)
             commandBuffers[1 + i] = m_ThreadContexts[i].queuedFrames[queuedFrameIndex].commandBuffer;
 
@@ -626,6 +627,7 @@ nri::Format Sample::CreateSwapChain() {
     nri::Format swapChainFormat = NRI.GetTextureDesc(*swapChainTextures[0]).format;
 
     m_SwapChainTextures.clear();
+
     for (uint32_t i = 0; i < swapChainTextureNum; i++) {
         nri::TextureViewDesc textureViewDesc = {swapChainTextures[i], nri::TextureView::COLOR_ATTACHMENT, swapChainFormat};
 
@@ -712,6 +714,7 @@ void Sample::CreatePipeline(nri::Format swapChainFormat) {
 
     nri::ShaderDesc shaders[1 + pipelineNum];
     shaders[0] = utils::LoadShader(deviceDesc.graphicsAPI, "Box.vs", shaderCodeStorage);
+
     for (uint32_t i = 0; i < pipelineNum; i++)
         shaders[1 + i] = utils::LoadShader(deviceDesc.graphicsAPI, "Box" + std::to_string(i) + ".fs", shaderCodeStorage);
 
@@ -988,6 +991,7 @@ void Sample::CreateTextures() {
     uint32_t textureVariations = 1024;
 
     m_Textures.resize(textureVariations);
+
     for (size_t i = 0; i < m_Textures.size(); i++) {
         const utils::Texture& texture = loadedTextures[i % textureNum];
 
@@ -1030,6 +1034,7 @@ void Sample::CreateTextures() {
     NRI_ABORT_ON_FAILURE(NRI.UploadData(*m_GraphicsQueue, textureUpdates.data(), (uint32_t)textureUpdates.size(), nullptr, 0));
 
     m_TextureViews.resize(m_Textures.size());
+
     for (size_t i = 0; i < m_Textures.size(); i++) {
         const utils::Texture& texture = loadedTextures[i % textureNum];
 
@@ -1064,6 +1069,7 @@ void Sample::CreateFakeConstantBuffers() {
     constantBufferViewDesc.size = constantRangeSize;
 
     m_FakeConstantBufferViews.resize(fakeConstantBufferRangeNum);
+
     for (size_t i = 0; i < m_FakeConstantBufferViews.size(); i++) {
         NRI_ABORT_ON_FAILURE(NRI.CreateBufferView(constantBufferViewDesc, m_FakeConstantBufferViews[i]));
         constantBufferViewDesc.offset += constantRangeSize;

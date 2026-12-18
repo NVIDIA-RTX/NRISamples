@@ -1,7 +1,7 @@
 // © 2026 NVIDIA Corporation
 
 // Build a procedural BLAS, query its compacted size, then clone, compact and update it.
-// This exercises acceleration-structure commands without tracing rays.
+// This exercises acceleration-structure commands without tracing rays
 
 #include "TestShared.h"
 
@@ -37,10 +37,11 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     TEST_CHECK(context.core.GetQueue(*context.device, nri::QueueType::GRAPHICS, 0, queue));
 
     nri::BottomLevelAabb aabb = {-1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f};
+    nri::Buffer* aabbBuffer = nullptr;
+
     nri::BufferDesc aabbBufferDesc = {};
     aabbBufferDesc.size = sizeof(aabb);
     aabbBufferDesc.usage = nri::BufferUsageBits::ACCELERATION_STRUCTURE_BUILD_INPUT;
-    nri::Buffer* aabbBuffer = nullptr;
     TEST_CHECK(context.CreateBuffer(aabbBufferDesc, nri::MemoryLocation::HOST_UPLOAD, aabbBuffer));
 
     void* mapped = context.core.MapBuffer(*aabbBuffer, 0, sizeof(aabb));
@@ -63,6 +64,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     if (context.deviceDesc->features.getMemoryDesc2) {
         nri::MemoryDesc memoryDesc = {};
         guard.interface.GetAccelerationStructureMemoryDesc2(*context.device, accelerationStructureDesc, nri::MemoryLocation::DEVICE, memoryDesc);
+
         if (!memoryDesc.size) {
             printf("FAIL  GetAccelerationStructureMemoryDesc2 returned an empty description\n");
 
@@ -82,10 +84,11 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
 
     const uint64_t buildScratchSize = guard.interface.GetAccelerationStructureBuildScratchBufferSize(*source);
     const uint64_t updateScratchSize = guard.interface.GetAccelerationStructureUpdateScratchBufferSize(*source);
+    nri::Buffer* scratchBuffer = nullptr;
+
     nri::BufferDesc scratchBufferDesc = {};
     scratchBufferDesc.size = std::max(buildScratchSize, updateScratchSize);
     scratchBufferDesc.usage = nri::BufferUsageBits::SCRATCH;
-    nri::Buffer* scratchBuffer = nullptr;
     TEST_CHECK(context.CreateBuffer(scratchBufferDesc, nri::MemoryLocation::DEVICE, scratchBuffer));
 
     const nri::QueryPoolDesc queryPoolDesc = {nri::QueryType::ACCELERATION_STRUCTURE_COMPACTED_SIZE, 1};
@@ -94,9 +97,10 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     context.Track(queryPool);
 
     const uint32_t querySize = context.core.GetQuerySize(*queryPool);
+    nri::Buffer* readback = nullptr;
+
     nri::BufferDesc readbackDesc = {};
     readbackDesc.size = querySize;
-    nri::Buffer* readback = nullptr;
     TEST_CHECK(context.CreateBuffer(readbackDesc, nri::MemoryLocation::HOST_READBACK, readback));
 
     nri::CommandAllocator* commandAllocator = nullptr;
@@ -115,6 +119,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     nri::GlobalBarrierDesc globalBarrier = {};
     globalBarrier.before = {nri::AccessBits::ACCELERATION_STRUCTURE_WRITE, nri::StageBits::ACCELERATION_STRUCTURE};
     globalBarrier.after = {nri::AccessBits::ACCELERATION_STRUCTURE_READ, nri::StageBits::ACCELERATION_STRUCTURE};
+
     nri::BarrierDesc barrierDesc = {};
     barrierDesc.globals = &globalBarrier;
     barrierDesc.globalNum = 1;
@@ -140,18 +145,21 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     TEST_CHECK(guard.interface.CreateCommittedAccelerationStructure(*context.device, nri::MemoryLocation::DEVICE, 0.0f, accelerationStructureDesc, clone));
     guard.accelerationStructures.push_back(clone);
 
+    nri::AccelerationStructure* compact = nullptr;
+
     nri::AccelerationStructureDesc compactDesc = accelerationStructureDesc;
     compactDesc.optimizedSize = compactedSize;
     compactDesc.flags = nri::AccelerationStructureBits::PREFER_FAST_TRACE;
-    nri::AccelerationStructure* compact = nullptr;
+
     if (context.deviceDesc->features.getMemoryDesc2) {
         nri::MemoryDesc compactMemoryDesc = {};
         guard.interface.GetAccelerationStructureMemoryDesc2(*context.device, compactDesc, nri::MemoryLocation::DEVICE, compactMemoryDesc);
 
+        nri::Memory* compactMemory = nullptr;
+
         nri::AllocateMemoryDesc allocateMemoryDesc = {};
         allocateMemoryDesc.size = compactMemoryDesc.size;
         allocateMemoryDesc.type = compactMemoryDesc.type;
-        nri::Memory* compactMemory = nullptr;
         TEST_CHECK(context.core.AllocateMemory(*context.device, allocateMemoryDesc, compactMemory));
         context.Track(compactMemory);
         TEST_CHECK(guard.interface.CreatePlacedAccelerationStructure(*context.device, compactMemory, 0, compactDesc, compact));

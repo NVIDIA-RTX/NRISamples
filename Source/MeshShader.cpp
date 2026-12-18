@@ -1,6 +1,6 @@
 // © 2026 NVIDIA Corporation
 
-// Submit direct and indirect mesh draws; this checks API coverage without pixel readback.
+// Submit direct and indirect mesh draws; this checks API coverage without pixel readback
 
 #include "TestShared.h"
 
@@ -22,9 +22,10 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     nri::Queue* queue = nullptr;
     TEST_CHECK(context.core.GetQueue(*context.device, nri::QueueType::GRAPHICS, 0, queue));
 
+    nri::PipelineLayout* pipelineLayout = nullptr;
+
     nri::PipelineLayoutDesc pipelineLayoutDesc = {};
     pipelineLayoutDesc.shaderStages = nri::StageBits::MESH_SHADER | nri::StageBits::FRAGMENT_SHADER;
-    nri::PipelineLayout* pipelineLayout = nullptr;
     TEST_CHECK(context.core.CreatePipelineLayout(*context.device, pipelineLayoutDesc, pipelineLayout));
     context.Track(pipelineLayout);
 
@@ -37,6 +38,8 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     colorDesc.format = nri::Format::RGBA8_UNORM;
     colorDesc.colorWriteMask = nri::ColorWriteBits::RGBA;
 
+    nri::Pipeline* pipeline = nullptr;
+
     nri::GraphicsPipelineDesc graphicsPipelineDesc = {};
     graphicsPipelineDesc.pipelineLayout = pipelineLayout;
     graphicsPipelineDesc.inputAssembly.topology = nri::Topology::TRIANGLE_LIST;
@@ -46,9 +49,10 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     graphicsPipelineDesc.outputMerger.colorNum = 1;
     graphicsPipelineDesc.shaders = shaders;
     graphicsPipelineDesc.shaderNum = 2;
-    nri::Pipeline* pipeline = nullptr;
     TEST_CHECK(context.core.CreateGraphicsPipeline(*context.device, graphicsPipelineDesc, pipeline));
     context.Track(pipeline);
+
+    nri::Texture* texture = nullptr;
 
     nri::TextureDesc textureDesc = {};
     textureDesc.type = nri::TextureType::TEXTURE_2D;
@@ -56,8 +60,9 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     textureDesc.format = colorDesc.format;
     textureDesc.width = 32;
     textureDesc.height = 32;
-    nri::Texture* texture = nullptr;
     TEST_CHECK(context.CreateTexture(textureDesc, nri::MemoryLocation::DEVICE, texture));
+
+    nri::Descriptor* colorAttachment = nullptr;
 
     nri::TextureViewDesc viewDesc = {};
     viewDesc.texture = texture;
@@ -66,15 +71,15 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     viewDesc.mipNum = 1;
     viewDesc.layerNum = 1;
     viewDesc.sliceNum = 1;
-    nri::Descriptor* colorAttachment = nullptr;
     TEST_CHECK(context.core.CreateTextureView(viewDesc, colorAttachment));
     context.Track(colorAttachment);
 
     const nri::DrawMeshTasksDesc arguments = {1, 1, 1};
+    nri::Buffer* argumentBuffer = nullptr;
+
     nri::BufferDesc argumentBufferDesc = {};
     argumentBufferDesc.size = sizeof(arguments);
     argumentBufferDesc.usage = nri::BufferUsageBits::ARGUMENT;
-    nri::Buffer* argumentBuffer = nullptr;
     TEST_CHECK(context.CreateBuffer(argumentBufferDesc, nri::MemoryLocation::DEVICE, argumentBuffer));
 
     const nri::BufferUploadDesc uploadDesc = {&arguments, argumentBuffer, {nri::AccessBits::ARGUMENT_BUFFER, nri::StageBits::INDIRECT}};
@@ -90,6 +95,7 @@ static inline bool Run(test::Context& context, const test::Settings& settings) {
     textureBarrier.after = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::COLOR_ATTACHMENT, nri::StageBits::COLOR_ATTACHMENT};
     textureBarrier.mipNum = 1;
     textureBarrier.layerNum = 1;
+
     nri::BarrierDesc barrierDesc = {};
     barrierDesc.textures = &textureBarrier;
     barrierDesc.textureNum = 1;

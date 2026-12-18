@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Render two views into texture array layers, then copy both layers into the swap chain.
+// Render two views into texture array layers, then copy both layers into the swap chain
 
 #include "NRIFramework.h"
 
@@ -209,6 +209,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
 
     // Queued frames
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -515,6 +516,7 @@ void Sample::RenderFrame(uint32_t frameIndex) {
 
         textureBarriers[1].texture = m_MultiviewTexture;
         textureBarriers[1].after = {nri::AccessBits::COLOR_ATTACHMENT, nri::Layout::COLOR_ATTACHMENT};
+
         if (frameIndex != 0)
             textureBarriers[1].before = {nri::AccessBits::COPY_SOURCE, nri::Layout::COPY_SOURCE};
 

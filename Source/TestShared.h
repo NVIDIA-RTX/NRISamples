@@ -100,9 +100,9 @@ static inline bool Check(bool result, const char* expression, const char* file, 
             return false; \
     } while (0)
 
-// Owns tracked NRI objects until destruction, including on an early TEST_CHECK return.
-// CreateBuffer, CreateTexture, and CreateCommandObjects already register their objects;
-// use Track once for objects created directly through an NRI interface.
+// Owns tracked objects, including on an early "TEST_CHECK" return.
+// "CreateBuffer", "CreateTexture" and "CreateCommandObjects" track their objects automatically.
+// Call "Track" for objects created directly through an NRI interface
 class Context {
 public:
     ~Context() {
@@ -150,7 +150,7 @@ public:
         nri::nriDestroyDevice(device);
     }
 
-    // A skip ends the sample successfully; RunSample translates the flag to NRIF_SKIP.
+    // "RunSample" translates a skip to "NRIF_SKIP"
     bool Skip(const char* reason) {
         printf("SKIP  %s\n", reason);
         skipped = true;
@@ -161,6 +161,7 @@ public:
     bool Initialize(const Settings& settings, const nri::QueueFamilyDesc* queueFamilies = nullptr, uint32_t queueFamilyNum = 0) {
         uint32_t adapterNum = 0;
         TEST_CHECK(nri::nriEnumerateAdapters(nullptr, adapterNum));
+
         if (!adapterNum) {
             return Skip("No adapters found");
         }
@@ -170,6 +171,7 @@ public:
 
         const uint32_t adapterIndex = std::min(settings.adapterIndex, adapterNum - 1);
         adapterDesc = adapters[adapterIndex];
+
         if (!(adapterDesc.supportedGraphicsAPIs & settings.graphicsAPI)) {
             return Skip("API is unsupported by the selected adapter");
         }
@@ -211,7 +213,7 @@ public:
         return true;
     }
 
-    // These headless checks finish GPU work before reading results or reusing objects.
+    // Wait before reading results or reusing command objects
     bool SubmitAndWait(nri::Queue& queue, nri::CommandBuffer& commandBuffer) {
         TEST_CHECK(core.EndCommandBuffer(commandBuffer));
 

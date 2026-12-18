@@ -13,8 +13,8 @@ struct StreamOptions {
     VideoQuality quality = {};
 
     uint32_t frameNum = 8;
-    std::string gop = "P";               // display-order kinds of the frames after the first IDR, repeated: I (IDR), P, p (non-reference P), B (non-reference bi-predicted)
-    uint32_t idrPeriod = 0;              // 0 - only the first frame is IDR
+    std::string gop = "P";  // display-order kinds of the frames after the first IDR, repeated: I (IDR), P, p (non-reference P), B (non-reference bi-predicted)
+    uint32_t idrPeriod = 0; // 0 - only the first frame is IDR
 
     int32_t rateControlChangeFrame = -1; // coding index where "rateControlB" replaces "quality.rateControl"
     RateControlSetting rateControlB = {};
@@ -57,7 +57,7 @@ struct StreamResult {
 // Display-order test pattern, "patternWidth/Height" define the content, "width/height" the generated area
 void GenerateNv12Pattern(uint8_t* dst, const Nv12BufferLayout& layout, uint32_t width, uint32_t height, uint32_t patternWidth, uint32_t patternHeight, uint32_t frame);
 
-// GOP (group of pictures) describes display order; the returned plans follow decode/submission order.
+// GOP (group of pictures) describes display order; the returned plans follow decode/submission order
 uint32_t GetReorderNum(const std::vector<FramePlan>& plans);
 std::vector<FramePlan> BuildFramePlans(const VideoConfig& config, const std::string& gop, uint32_t frameNum, uint32_t idrPeriod);
 

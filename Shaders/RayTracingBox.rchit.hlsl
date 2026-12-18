@@ -5,21 +5,18 @@
 NRI_RESOURCE(Buffer<float2>, vertexBuffers[], t, 0, 1);
 NRI_RESOURCE(Buffer<uint4>, indexBuffers[], t, 0, 2);
 
-struct Payload
-{
+struct Payload {
     float3 hitValue;
 };
 
-struct IntersectionAttributes
-{
+struct IntersectionAttributes {
     float2 barycentrics;
 };
 
-[shader( "closesthit" )]
-void closest_hit( inout Payload payload : SV_RayPayload, in IntersectionAttributes intersectionAttributes : SV_IntersectionAttributes )
-{
-    uint instanceID = InstanceID( );
-    uint primitiveIndex = PrimitiveIndex( );
+[shader("closesthit")]
+void closest_hit(inout Payload payload : SV_RayPayload, in IntersectionAttributes intersectionAttributes : SV_IntersectionAttributes) {
+    uint instanceID = InstanceID();
+    uint primitiveIndex = PrimitiveIndex();
     uint3 indices = indexBuffers[instanceID][primitiveIndex].xyz;
     float2 texCoords0 = vertexBuffers[instanceID][indices.x];
     float2 texCoords1 = vertexBuffers[instanceID][indices.y];
@@ -30,5 +27,5 @@ void closest_hit( inout Payload payload : SV_RayPayload, in IntersectionAttribut
     barycentrics.x = 1.0 - barycentrics.y - barycentrics.z;
 
     float2 texcoords = barycentrics.x * texCoords0 + barycentrics.y * texCoords1 + barycentrics.z * texCoords2;
-    payload.hitValue = float3( texcoords, 0 );
+    payload.hitValue = float3(texcoords, 0);
 }

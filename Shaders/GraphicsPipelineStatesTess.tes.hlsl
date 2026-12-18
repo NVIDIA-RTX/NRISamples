@@ -20,4 +20,3 @@ Output main(Constants constants, float3 barycentrics : SV_DomainLocation, const 
 
     return output;
 }
-
