@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Build a triangle BLAS and a single-instance TLAS, then dispatch rays through a shader binding table.
+// Two instances share a triangle BLAS and a hit shader, with a different color in each shader record
 
 #include "NRIFramework.h"
 
@@ -67,6 +67,7 @@ private:
 
     nri::Buffer* m_ShaderBindingTable = nullptr;
     uint64_t m_ShaderGroupIdentifierSize = 0;
+    uint32_t m_ShaderRecordStride = 0;
     uint64_t m_MissShaderOffset = 0;
     uint64_t m_HitShaderGroupOffset = 0;
 
@@ -235,9 +236,9 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         NRI.CmdSetDescriptorSet(commandBuffer, descriptorSet0);
 
         nri::DispatchRaysDesc dispatchRaysDesc = {};
-        dispatchRaysDesc.raygenShaderRecord = {m_ShaderBindingTable, 0, m_ShaderGroupIdentifierSize, m_ShaderGroupIdentifierSize};
-        dispatchRaysDesc.missShaderBindingTable = {m_ShaderBindingTable, m_MissShaderOffset, m_ShaderGroupIdentifierSize, m_ShaderGroupIdentifierSize};
-        dispatchRaysDesc.hitShaderBindingTable = {m_ShaderBindingTable, m_HitShaderGroupOffset, m_ShaderGroupIdentifierSize, m_ShaderGroupIdentifierSize};
+        dispatchRaysDesc.raygenShaderRecord = {m_ShaderBindingTable, 0, m_ShaderRecordStride, m_ShaderRecordStride};
+        dispatchRaysDesc.missShaderBindingTable = {m_ShaderBindingTable, m_MissShaderOffset, m_ShaderRecordStride, m_ShaderRecordStride};
+        dispatchRaysDesc.hitShaderBindingTable = {m_ShaderBindingTable, m_HitShaderGroupOffset, 2 * m_ShaderRecordStride, m_ShaderRecordStride};
         dispatchRaysDesc.width = (uint16_t)GetOutputResolution().x;
         dispatchRaysDesc.height = (uint16_t)GetOutputResolution().y;
         dispatchRaysDesc.depth = 1;
@@ -309,6 +310,7 @@ void Sample::CreateSwapChain(nri::Format& swapChainFormat) {
     swapChainFormat = NRI.GetTextureDesc(*swapChainTextures[0]).format;
 
     m_SwapChainTextures.clear();
+
     for (uint32_t i = 0; i < swapChainTextureNum; i++) {
         nri::TextureViewDesc textureViewDesc = {swapChainTextures[i], nri::TextureView::COLOR_ATTACHMENT, swapChainFormat};
 
@@ -334,6 +336,7 @@ void Sample::CreateSwapChain(nri::Format& swapChainFormat) {
 
 void Sample::CreateCommandBuffers() {
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -386,6 +389,7 @@ void Sample::CreateRayTracingPipeline() {
     pipelineDesc.shaderGroups = shaderGroupDescs;
     pipelineDesc.shaderGroupNum = helper::GetCountOf(shaderGroupDescs);
     pipelineDesc.shaderLibrary = &shaderLibrary;
+    pipelineDesc.shaderRecord = {0, 1, 3 * sizeof(float)};
     NRI_ABORT_ON_FAILURE(NRI.CreateRayTracingPipeline(*m_Device, pipelineDesc, m_Pipeline));
 }
 
@@ -411,19 +415,19 @@ void Sample::CreateResources(nri::Format swapChainFormat) {
     NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructure(*m_Device, accelerationStructureDesc, m_BLAS));
 
     accelerationStructureDesc.type = nri::AccelerationStructureType::TOP_LEVEL;
-    accelerationStructureDesc.geometryOrInstanceNum = 1;
+    accelerationStructureDesc.geometryOrInstanceNum = 2;
     accelerationStructureDesc.geometries = nullptr;
     NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructure(*m_Device, accelerationStructureDesc, m_TLAS));
 
     const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
-    const uint64_t identifierSize = deviceDesc.shaderStage.rayTracing.shaderGroupIdentifierSize;
-    const uint64_t tableAlignment = deviceDesc.memoryAlignment.shaderBindingTable;
-    const uint32_t shaderBindingTableRecordStride = (uint32_t)helper::Align(identifierSize, tableAlignment);
+    uint64_t tableAlignment = deviceDesc.memoryAlignment.shaderBindingTableOffset;
 
-    m_ShaderGroupIdentifierSize = identifierSize;
-    m_MissShaderOffset = shaderBindingTableRecordStride;
-    m_HitShaderGroupOffset = helper::Align(m_MissShaderOffset + identifierSize, tableAlignment);
-    const uint64_t shaderBindingTableSize = helper::Align(m_HitShaderGroupOffset + identifierSize, tableAlignment);
+    m_ShaderGroupIdentifierSize = deviceDesc.shaderStage.rayTracing.shaderGroupIdentifierSize;
+    m_ShaderRecordStride = (uint32_t)helper::Align(m_ShaderGroupIdentifierSize + 3 * sizeof(float), deviceDesc.memoryAlignment.shaderRecord);
+    m_MissShaderOffset = helper::Align(m_ShaderRecordStride, tableAlignment);
+    m_HitShaderGroupOffset = helper::Align(m_MissShaderOffset + m_ShaderRecordStride, tableAlignment);
+
+    uint64_t shaderBindingTableSize = helper::Align(m_HitShaderGroupOffset + 2 * m_ShaderRecordStride, tableAlignment);
 
     const nri::BufferDesc bufferDesc = {shaderBindingTableSize, 0, nri::BufferUsageBits::SHADER_BINDING_TABLE};
     NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, m_ShaderBindingTable));
@@ -478,22 +482,26 @@ void Sample::BuildBottomLevelAccelerationStructure() {
 }
 
 void Sample::BuildTopLevelAccelerationStructure() {
+    nri::TopLevelInstance instances[2] = {};
+    for (uint32_t i = 0; i < helper::GetCountOf(instances); i++) {
+        instances[i].accelerationStructureHandle = NRI.GetAccelerationStructureHandle(*m_BLAS);
+        instances[i].transform[0][0] = 1.0f;
+        instances[i].transform[1][1] = 1.0f;
+        instances[i].transform[2][2] = 1.0f;
+        instances[i].transform[0][3] = i == 0 ? -0.65f : 0.65f;
+        instances[i].mask = 0xFF;
+        instances[i].flags = nri::TopLevelInstanceBits::FORCE_OPAQUE;
+        instances[i].shaderBindingTableRecordOffset = i;
+    }
+
     nri::Buffer* buffer = nullptr;
-    CreateUploadBuffer(sizeof(nri::TopLevelInstance), nri::BufferUsageBits::ACCELERATION_STRUCTURE_BUILD_INPUT, buffer);
+    CreateUploadBuffer(sizeof(instances), nri::BufferUsageBits::ACCELERATION_STRUCTURE_BUILD_INPUT, buffer);
 
-    nri::TopLevelInstance geometryObjectInstance = {};
-    geometryObjectInstance.accelerationStructureHandle = NRI.GetAccelerationStructureHandle(*m_BLAS);
-    geometryObjectInstance.transform[0][0] = 1.0f;
-    geometryObjectInstance.transform[1][1] = 1.0f;
-    geometryObjectInstance.transform[2][2] = 1.0f;
-    geometryObjectInstance.mask = 0xFF;
-    geometryObjectInstance.flags = nri::TopLevelInstanceBits::FORCE_OPAQUE;
-
-    void* data = NRI.MapBuffer(*buffer, 0, sizeof(geometryObjectInstance));
-    memcpy(data, &geometryObjectInstance, sizeof(geometryObjectInstance));
+    void* data = NRI.MapBuffer(*buffer, 0, sizeof(instances));
+    memcpy(data, instances, sizeof(instances));
     NRI.UnmapBuffer(*buffer);
 
-    BuildTopLevelAccelerationStructure(*m_TLAS, 1, *buffer);
+    BuildTopLevelAccelerationStructure(*m_TLAS, helper::GetCountOf(instances), *buffer);
 
     NRI.DestroyBuffer(buffer);
 
@@ -583,15 +591,24 @@ void Sample::BuildTopLevelAccelerationStructure(nri::AccelerationStructure& acce
 }
 
 void Sample::UploadShaderBindingTable() {
-    const uint64_t tableAlignment = NRI.GetDeviceDesc(*m_Device).memoryAlignment.shaderBindingTable;
-    const uint32_t shaderBindingTableRecordStride = (uint32_t)helper::Align(m_ShaderGroupIdentifierSize, tableAlignment);
-    const uint64_t shaderBindingTableSize = NRI.GetBufferDesc(*m_ShaderBindingTable).size;
+    uint64_t shaderBindingTableSize = NRI.GetBufferDesc(*m_ShaderBindingTable).size;
+    const float colors[][3] = {{1.0f, 0.15f, 0.05f}, {0.1f, 0.8f, 0.3f}};
 
     nri::Buffer* buffer = nullptr;
     CreateUploadBuffer(shaderBindingTableSize, nri::BufferUsageBits::NONE, buffer);
 
     uint8_t* data = (uint8_t*)NRI.MapBuffer(*buffer, 0, shaderBindingTableSize);
-    NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 0, 3, shaderBindingTableRecordStride, data));
+    memset(data, 0, shaderBindingTableSize);
+    NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 0, 1, m_ShaderRecordStride, data));
+    NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 1, 1, m_ShaderRecordStride, data + m_MissShaderOffset));
+
+    // Both hit records use the same shader group, followed by their own color
+    for (uint32_t i = 0; i < helper::GetCountOf(colors); i++) {
+        uint8_t* record = data + m_HitShaderGroupOffset + i * m_ShaderRecordStride;
+        NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 2, 1, m_ShaderRecordStride, record));
+        memcpy(record + m_ShaderGroupIdentifierSize, colors[i], sizeof(colors[i]));
+    }
+
     NRI.UnmapBuffer(*buffer);
 
     nri::CommandAllocator* commandAllocator = nullptr;

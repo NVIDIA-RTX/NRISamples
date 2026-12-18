@@ -1,6 +1,6 @@
 // © 2021 NVIDIA Corporation
 
-// Trace a scene of instanced boxes using a shared BLAS, a TLAS, and indexed shader resources.
+// Trace a scene of instanced boxes using a shared BLAS, a TLAS, and indexed shader resources
 
 #include "NRIFramework.h"
 
@@ -10,7 +10,7 @@ constexpr auto BUILD_FLAGS = nri::AccelerationStructureBits::PREFER_FAST_TRACE;
 constexpr uint32_t BOX_NUM = 100000;
 constexpr float BOX_HALF_SIZE = 0.5f;
 
-// Four vertices per face; each row is one position.
+// Four vertices per face; each row is one position
 static const float positions[12 * 6] = {
     -BOX_HALF_SIZE, -BOX_HALF_SIZE, -BOX_HALF_SIZE,
     -BOX_HALF_SIZE, -BOX_HALF_SIZE, BOX_HALF_SIZE,
@@ -412,6 +412,7 @@ void Sample::CreateSwapChain(nri::Format& swapChainFormat) {
     swapChainFormat = NRI.GetTextureDesc(*swapChainTextures[0]).format;
 
     m_SwapChainTextures.clear();
+
     for (uint32_t i = 0; i < swapChainTextureNum; i++) {
         nri::TextureViewDesc textureViewDesc = {swapChainTextures[i], nri::TextureView::COLOR_ATTACHMENT, swapChainFormat};
 
@@ -437,6 +438,7 @@ void Sample::CreateSwapChain(nri::Format& swapChainFormat) {
 
 void Sample::CreateCommandBuffers() {
     m_QueuedFrames.resize(GetQueuedFrameNum());
+
     for (QueuedFrame& queuedFrame : m_QueuedFrames) {
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandAllocator(*m_GraphicsQueue, queuedFrame.commandAllocator));
         NRI_ABORT_ON_FAILURE(NRI.CreateCommandBuffer(*queuedFrame.commandAllocator, queuedFrame.commandBuffer));
@@ -521,11 +523,11 @@ void Sample::CreateResources(nri::Format swapChainFormat) {
 
     const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
     const uint64_t identifierSize = deviceDesc.shaderStage.rayTracing.shaderGroupIdentifierSize;
-    const uint64_t tableAlignment = deviceDesc.memoryAlignment.shaderBindingTable;
-    const uint32_t shaderBindingTableRecordStride = (uint32_t)helper::Align(identifierSize, tableAlignment);
+    const uint64_t tableAlignment = deviceDesc.memoryAlignment.shaderBindingTableOffset;
+    const uint32_t shaderRecordStride = (uint32_t)helper::Align(identifierSize, tableAlignment);
 
     m_ShaderGroupIdentifierSize = identifierSize;
-    m_MissShaderOffset = shaderBindingTableRecordStride;
+    m_MissShaderOffset = shaderRecordStride;
     m_HitShaderGroupOffset = helper::Align(m_MissShaderOffset + identifierSize, tableAlignment);
     const uint64_t shaderBindingTableSize = helper::Align(m_HitShaderGroupOffset + identifierSize, tableAlignment);
 
@@ -749,12 +751,12 @@ void Sample::BuildTopLevelAccelerationStructure(nri::AccelerationStructure& acce
 }
 
 void Sample::UploadShaderBindingTable() {
-    const uint64_t tableAlignment = NRI.GetDeviceDesc(*m_Device).memoryAlignment.shaderBindingTable;
-    const uint32_t shaderBindingTableRecordStride = (uint32_t)helper::Align(m_ShaderGroupIdentifierSize, tableAlignment);
+    const uint64_t tableAlignment = NRI.GetDeviceDesc(*m_Device).memoryAlignment.shaderBindingTableOffset;
+    const uint32_t shaderRecordStride = (uint32_t)helper::Align(m_ShaderGroupIdentifierSize, tableAlignment);
     const uint64_t shaderBindingTableSize = NRI.GetBufferDesc(*m_ShaderBindingTable).size;
 
     std::vector<uint8_t> content((size_t)shaderBindingTableSize, 0);
-    NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 0, 3, shaderBindingTableRecordStride, content.data()));
+    NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 0, 3, shaderRecordStride, content.data()));
 
     nri::BufferUploadDesc dataDesc = {};
     dataDesc.data = content.data();
