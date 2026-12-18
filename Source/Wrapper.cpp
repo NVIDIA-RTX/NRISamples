@@ -277,8 +277,14 @@ void Sample::CreateVulkanDevice() {
 
     const char* layers[] = {"VK_LAYER_KHRONOS_validation"};
 
+    const VkValidationFeatureEnableEXT validationFeature = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+    VkValidationFeaturesEXT validationFeatures = {VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT};
+    validationFeatures.enabledValidationFeatureCount = 1;
+    validationFeatures.pEnabledValidationFeatures = &validationFeature;
+
     VkInstanceCreateInfo instanceCreateInfo = {};
     instanceCreateInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    instanceCreateInfo.pNext = (m_DebugAPI && VK_ENABLE_SYNCHRONIZATION_VALIDATION) ? &validationFeatures : nullptr;
     instanceCreateInfo.pApplicationInfo = &applicationInfo;
     instanceCreateInfo.ppEnabledExtensionNames = instanceExtensions;
     instanceCreateInfo.enabledExtensionCount = helper::GetCountOf(instanceExtensions);
@@ -389,6 +395,7 @@ void Sample::CreateVulkanDevice() {
     deviceDesc.queueFamilies = &queueFamily;
     deviceDesc.queueFamilyNum = 1;
     deviceDesc.minorVersion = VK_MINOR_VERSION;
+    deviceDesc.enableNRIValidation = m_DebugNRI;
     NRI_ABORT_ON_FAILURE(nri::nriCreateDeviceFromVKDevice(deviceDesc, m_Device));
 }
 

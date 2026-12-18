@@ -61,6 +61,7 @@ int main(int argc, char** argv) {
         const NriDeviceCreationDesc deviceCreationDesc = {
             .graphicsAPI = graphicsAPI,
             .enableGraphicsAPIValidation = debugAPI,
+            .enableVKSynchronizationValidation = true,
             .enableNRIValidation = debugNRI,
             .adapterDesc = &adapterDescs[(adapterIndex < adapterDescsNum) ? adapterIndex : adapterDescsNum - 1],
         };

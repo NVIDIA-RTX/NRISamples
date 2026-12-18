@@ -159,6 +159,7 @@ bool CopyTests::Initialize(const Settings& settings) {
     deviceCreationDesc.graphicsAPI = settings.graphicsAPI;
     deviceCreationDesc.adapterDesc = &adapter;
     deviceCreationDesc.enableGraphicsAPIValidation = settings.debugAPI;
+    deviceCreationDesc.enableVKSynchronizationValidation = VK_ENABLE_SYNCHRONIZATION_VALIDATION;
     deviceCreationDesc.enableNRIValidation = settings.debugNRI;
     deviceCreationDesc.disableD3D12EnhancedBarriers = settings.legacyBarriers;
     deviceCreationDesc.queueFamilies = &queueFamily;

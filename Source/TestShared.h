@@ -187,6 +187,7 @@ public:
         deviceCreationDesc.queueFamilies = queueFamilies;
         deviceCreationDesc.queueFamilyNum = queueFamilyNum;
         deviceCreationDesc.enableGraphicsAPIValidation = settings.debugAPI;
+        deviceCreationDesc.enableVKSynchronizationValidation = VK_ENABLE_SYNCHRONIZATION_VALIDATION;
         deviceCreationDesc.enableNRIValidation = settings.debugNRI;
         deviceCreationDesc.disableD3D12EnhancedBarriers = settings.legacyBarriers;
         deviceCreationDesc.enableD3D11CommandBufferEmulation = settings.emulateD3D11;

@@ -479,6 +479,7 @@ StreamResult RunStream(const RunEnvironment& environment, const StreamOptions& o
     nri::DeviceCreationDesc deviceCreationDesc = {};
     deviceCreationDesc.graphicsAPI = environment.graphicsAPI;
     deviceCreationDesc.enableGraphicsAPIValidation = environment.debugAPI;
+    deviceCreationDesc.enableVKSynchronizationValidation = VK_ENABLE_SYNCHRONIZATION_VALIDATION;
     deviceCreationDesc.enableNRIValidation = environment.debugNRI;
     deviceCreationDesc.vkBindingOffsets = VK_BINDING_OFFSETS;
     deviceCreationDesc.disableD3D12EnhancedBarriers = environment.graphicsAPI == nri::GraphicsAPI::D3D12 && !environment.enhancedBarriers; // legacy barriers by default
@@ -1203,6 +1204,7 @@ StreamResult RunDecodeFile(const RunEnvironment& environment, const std::string&
     nri::DeviceCreationDesc deviceCreationDesc = {};
     deviceCreationDesc.graphicsAPI = environment.graphicsAPI;
     deviceCreationDesc.enableGraphicsAPIValidation = environment.debugAPI;
+    deviceCreationDesc.enableVKSynchronizationValidation = VK_ENABLE_SYNCHRONIZATION_VALIDATION;
     deviceCreationDesc.disableD3D12EnhancedBarriers = environment.graphicsAPI == nri::GraphicsAPI::D3D12 && !environment.enhancedBarriers; // legacy barriers by default
     deviceCreationDesc.enableNRIValidation = environment.debugNRI;
     deviceCreationDesc.vkBindingOffsets = VK_BINDING_OFFSETS;

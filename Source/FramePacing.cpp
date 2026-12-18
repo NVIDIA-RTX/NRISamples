@@ -636,6 +636,7 @@ bool Sample::Initialize(nri::GraphicsAPI graphicsAPI, bool) {
     desc.adapterDesc = &adapters[std::min(m_AdapterIndex, adapterNum - 1)];
     desc.enableNRIValidation = m_DebugNRI;
     desc.enableGraphicsAPIValidation = m_DebugAPI;
+    desc.enableVKSynchronizationValidation = VK_ENABLE_SYNCHRONIZATION_VALIDATION;
     desc.enableD3D11CommandBufferEmulation = D3D11_ENABLE_COMMAND_BUFFER_EMULATION;
     desc.disableD3D12EnhancedBarriers = D3D12_DISABLE_ENHANCED_BARRIERS;
     desc.vkBindingOffsets = VK_BINDING_OFFSETS;
