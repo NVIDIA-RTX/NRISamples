@@ -8,6 +8,14 @@
 
 constexpr auto BUILD_FLAGS = nri::AccelerationStructureBits::PREFER_FAST_TRACE;
 
+static nri::ShaderBindingTableDesc GetShaderBindingTableDesc() {
+    static const float colors[][3] = {{1.0f, 0.15f, 0.05f}, {0.1f, 0.8f, 0.3f}};
+    static const nri::ShaderRecord miss = {1};
+    static const nri::ShaderRecord hits[] = {{2, colors[0]}, {2, colors[1]}};
+
+    return {sizeof(colors[0]), {0}, {&miss, 1}, {hits, helper::GetCountOf(hits)}};
+}
+
 static nri::BottomLevelGeometryDesc GetGeometryDesc(const nri::Buffer* buffer) {
     nri::BottomLevelGeometryDesc object = {};
     object.type = nri::BottomLevelGeometryType::TRIANGLES;
@@ -66,10 +74,7 @@ private:
     nri::PipelineLayout* m_PipelineLayout = nullptr;
 
     nri::Buffer* m_ShaderBindingTable = nullptr;
-    uint64_t m_ShaderGroupIdentifierSize = 0;
-    uint32_t m_ShaderRecordStride = 0;
-    uint64_t m_MissShaderOffset = 0;
-    uint64_t m_HitShaderGroupOffset = 0;
+    nri::ShaderBindingTableLayout m_SbtLayout = {};
 
     nri::Texture* m_RayTracingOutput = nullptr;
     nri::Descriptor* m_RayTracingOutputView = nullptr;
@@ -236,9 +241,9 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         NRI.CmdSetDescriptorSet(commandBuffer, descriptorSet0);
 
         nri::DispatchRaysDesc dispatchRaysDesc = {};
-        dispatchRaysDesc.raygenShaderRecord = {m_ShaderBindingTable, 0, m_ShaderRecordStride, m_ShaderRecordStride};
-        dispatchRaysDesc.missShaderBindingTable = {m_ShaderBindingTable, m_MissShaderOffset, m_ShaderRecordStride, m_ShaderRecordStride};
-        dispatchRaysDesc.hitShaderBindingTable = {m_ShaderBindingTable, m_HitShaderGroupOffset, 2 * m_ShaderRecordStride, m_ShaderRecordStride};
+        dispatchRaysDesc.raygenShaderRecord = {m_ShaderBindingTable, m_SbtLayout.raygen.offset, m_SbtLayout.raygen.size, m_SbtLayout.raygen.stride};
+        dispatchRaysDesc.missShaderBindingTable = {m_ShaderBindingTable, m_SbtLayout.miss.offset, m_SbtLayout.miss.size, m_SbtLayout.miss.stride};
+        dispatchRaysDesc.hitShaderBindingTable = {m_ShaderBindingTable, m_SbtLayout.hit.offset, m_SbtLayout.hit.size, m_SbtLayout.hit.stride};
         dispatchRaysDesc.width = (uint16_t)GetOutputResolution().x;
         dispatchRaysDesc.height = (uint16_t)GetOutputResolution().y;
         dispatchRaysDesc.depth = 1;
@@ -389,7 +394,7 @@ void Sample::CreateRayTracingPipeline() {
     pipelineDesc.shaderGroups = shaderGroupDescs;
     pipelineDesc.shaderGroupNum = helper::GetCountOf(shaderGroupDescs);
     pipelineDesc.shaderLibrary = &shaderLibrary;
-    pipelineDesc.shaderRecord = {0, 1, 3 * sizeof(float)};
+    pipelineDesc.shaderRecord = {0, 1, GetShaderBindingTableDesc().recordDataSize};
     NRI_ABORT_ON_FAILURE(NRI.CreateRayTracingPipeline(*m_Device, pipelineDesc, m_Pipeline));
 }
 
@@ -419,17 +424,10 @@ void Sample::CreateResources(nri::Format swapChainFormat) {
     accelerationStructureDesc.geometries = nullptr;
     NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructure(*m_Device, accelerationStructureDesc, m_TLAS));
 
-    const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
-    uint64_t tableAlignment = deviceDesc.memoryAlignment.shaderBindingTableOffset;
+    nri::ShaderBindingTableDesc tableDesc = GetShaderBindingTableDesc();
+    NRI_ABORT_ON_FAILURE(NRI.GetShaderBindingTableLayout(*m_Device, tableDesc, m_SbtLayout));
 
-    m_ShaderGroupIdentifierSize = deviceDesc.shaderStage.rayTracing.shaderGroupIdentifierSize;
-    m_ShaderRecordStride = (uint32_t)helper::Align(m_ShaderGroupIdentifierSize + 3 * sizeof(float), deviceDesc.memoryAlignment.shaderRecord);
-    m_MissShaderOffset = helper::Align(m_ShaderRecordStride, tableAlignment);
-    m_HitShaderGroupOffset = helper::Align(m_MissShaderOffset + m_ShaderRecordStride, tableAlignment);
-
-    uint64_t shaderBindingTableSize = helper::Align(m_HitShaderGroupOffset + 2 * m_ShaderRecordStride, tableAlignment);
-
-    const nri::BufferDesc bufferDesc = {shaderBindingTableSize, 0, nri::BufferUsageBits::SHADER_BINDING_TABLE};
+    const nri::BufferDesc bufferDesc = {m_SbtLayout.size, 0, nri::BufferUsageBits::SHADER_BINDING_TABLE};
     NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, m_ShaderBindingTable));
 
     nri::Buffer* buffers[] = {m_ShaderBindingTable};
@@ -591,24 +589,14 @@ void Sample::BuildTopLevelAccelerationStructure(nri::AccelerationStructure& acce
 }
 
 void Sample::UploadShaderBindingTable() {
-    uint64_t shaderBindingTableSize = NRI.GetBufferDesc(*m_ShaderBindingTable).size;
-    const float colors[][3] = {{1.0f, 0.15f, 0.05f}, {0.1f, 0.8f, 0.3f}};
+    nri::ShaderBindingTableDesc tableDesc = GetShaderBindingTableDesc();
 
+    uint64_t shaderBindingTableSize = m_SbtLayout.size;
     nri::Buffer* buffer = nullptr;
     CreateUploadBuffer(shaderBindingTableSize, nri::BufferUsageBits::NONE, buffer);
 
-    uint8_t* data = (uint8_t*)NRI.MapBuffer(*buffer, 0, shaderBindingTableSize);
-    memset(data, 0, shaderBindingTableSize);
-    NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 0, 1, m_ShaderRecordStride, data));
-    NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 1, 1, m_ShaderRecordStride, data + m_MissShaderOffset));
-
-    // Both hit records use the same shader group, followed by their own color
-    for (uint32_t i = 0; i < helper::GetCountOf(colors); i++) {
-        uint8_t* record = data + m_HitShaderGroupOffset + i * m_ShaderRecordStride;
-        NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 2, 1, m_ShaderRecordStride, record));
-        memcpy(record + m_ShaderGroupIdentifierSize, colors[i], sizeof(colors[i]));
-    }
-
+    void* data = NRI.MapBuffer(*buffer, 0, shaderBindingTableSize);
+    NRI_ABORT_ON_FAILURE(NRI.WriteShaderBindingTable(*m_Pipeline, tableDesc, shaderBindingTableSize, data));
     NRI.UnmapBuffer(*buffer);
 
     nri::CommandAllocator* commandAllocator = nullptr;

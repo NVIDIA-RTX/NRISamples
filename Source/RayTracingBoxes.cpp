@@ -10,6 +10,13 @@ constexpr auto BUILD_FLAGS = nri::AccelerationStructureBits::PREFER_FAST_TRACE;
 constexpr uint32_t BOX_NUM = 100000;
 constexpr float BOX_HALF_SIZE = 0.5f;
 
+static nri::ShaderBindingTableDesc GetShaderBindingTableDesc() {
+    static const nri::ShaderRecord miss = {1};
+    static const nri::ShaderRecord hit = {2};
+
+    return {0, {0}, {&miss, 1}, {&hit, 1}};
+}
+
 // Four vertices per face; each row is one position
 static const float positions[12 * 6] = {
     -BOX_HALF_SIZE, -BOX_HALF_SIZE, -BOX_HALF_SIZE,
@@ -146,9 +153,7 @@ private:
     nri::Pipeline* m_Pipeline = nullptr;
 
     nri::Buffer* m_ShaderBindingTable = nullptr;
-    uint64_t m_ShaderGroupIdentifierSize = 0;
-    uint64_t m_MissShaderOffset = 0;
-    uint64_t m_HitShaderGroupOffset = 0;
+    nri::ShaderBindingTableLayout m_SbtLayout = {};
 
     nri::Texture* m_RayTracingOutput = nullptr;
     nri::Descriptor* m_RayTracingOutputView = nullptr;
@@ -337,9 +342,9 @@ void Sample::RenderFrame(uint32_t frameIndex) {
         }
 
         nri::DispatchRaysDesc dispatchRaysDesc = {};
-        dispatchRaysDesc.raygenShaderRecord = {m_ShaderBindingTable, 0, m_ShaderGroupIdentifierSize, m_ShaderGroupIdentifierSize};
-        dispatchRaysDesc.missShaderBindingTable = {m_ShaderBindingTable, m_MissShaderOffset, m_ShaderGroupIdentifierSize, m_ShaderGroupIdentifierSize};
-        dispatchRaysDesc.hitShaderBindingTable = {m_ShaderBindingTable, m_HitShaderGroupOffset, m_ShaderGroupIdentifierSize, m_ShaderGroupIdentifierSize};
+        dispatchRaysDesc.raygenShaderRecord = {m_ShaderBindingTable, m_SbtLayout.raygen.offset, m_SbtLayout.raygen.size, m_SbtLayout.raygen.stride};
+        dispatchRaysDesc.missShaderBindingTable = {m_ShaderBindingTable, m_SbtLayout.miss.offset, m_SbtLayout.miss.size, m_SbtLayout.miss.stride};
+        dispatchRaysDesc.hitShaderBindingTable = {m_ShaderBindingTable, m_SbtLayout.hit.offset, m_SbtLayout.hit.size, m_SbtLayout.hit.stride};
         dispatchRaysDesc.width = (uint16_t)GetOutputResolution().x;
         dispatchRaysDesc.height = (uint16_t)GetOutputResolution().y;
         dispatchRaysDesc.depth = 1;
@@ -521,17 +526,10 @@ void Sample::CreateResources(nri::Format swapChainFormat) {
     accelerationStructureDesc.geometries = nullptr;
     NRI_ABORT_ON_FAILURE(NRI.CreateAccelerationStructure(*m_Device, accelerationStructureDesc, m_TLAS));
 
-    const nri::DeviceDesc& deviceDesc = NRI.GetDeviceDesc(*m_Device);
-    const uint64_t identifierSize = deviceDesc.shaderStage.rayTracing.shaderGroupIdentifierSize;
-    const uint64_t tableAlignment = deviceDesc.memoryAlignment.shaderBindingTableOffset;
-    const uint32_t shaderRecordStride = (uint32_t)helper::Align(identifierSize, tableAlignment);
+    nri::ShaderBindingTableDesc tableDesc = GetShaderBindingTableDesc();
+    NRI_ABORT_ON_FAILURE(NRI.GetShaderBindingTableLayout(*m_Device, tableDesc, m_SbtLayout));
 
-    m_ShaderGroupIdentifierSize = identifierSize;
-    m_MissShaderOffset = shaderRecordStride;
-    m_HitShaderGroupOffset = helper::Align(m_MissShaderOffset + identifierSize, tableAlignment);
-    const uint64_t shaderBindingTableSize = helper::Align(m_HitShaderGroupOffset + identifierSize, tableAlignment);
-
-    const nri::BufferDesc bufferDesc = {shaderBindingTableSize, 0, nri::BufferUsageBits::SHADER_BINDING_TABLE};
+    const nri::BufferDesc bufferDesc = {m_SbtLayout.size, 0, nri::BufferUsageBits::SHADER_BINDING_TABLE};
     NRI_ABORT_ON_FAILURE(NRI.CreateBuffer(*m_Device, bufferDesc, m_ShaderBindingTable));
 
     const nri::BufferDesc texCoordBufferDesc = {sizeof(texCoords), 0, nri::BufferUsageBits::SHADER_RESOURCE};
@@ -751,12 +749,10 @@ void Sample::BuildTopLevelAccelerationStructure(nri::AccelerationStructure& acce
 }
 
 void Sample::UploadShaderBindingTable() {
-    const uint64_t tableAlignment = NRI.GetDeviceDesc(*m_Device).memoryAlignment.shaderBindingTableOffset;
-    const uint32_t shaderRecordStride = (uint32_t)helper::Align(m_ShaderGroupIdentifierSize, tableAlignment);
-    const uint64_t shaderBindingTableSize = NRI.GetBufferDesc(*m_ShaderBindingTable).size;
+    nri::ShaderBindingTableDesc tableDesc = GetShaderBindingTableDesc();
 
-    std::vector<uint8_t> content((size_t)shaderBindingTableSize, 0);
-    NRI_ABORT_ON_FAILURE(NRI.WriteShaderGroupIdentifiers(*m_Pipeline, 0, 3, shaderRecordStride, content.data()));
+    std::vector<uint8_t> content((size_t)m_SbtLayout.size);
+    NRI_ABORT_ON_FAILURE(NRI.WriteShaderBindingTable(*m_Pipeline, tableDesc, content.size(), content.data()));
 
     nri::BufferUploadDesc dataDesc = {};
     dataDesc.data = content.data();
